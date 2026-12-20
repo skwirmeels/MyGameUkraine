@@ -5,7 +5,10 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.widget.*
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
@@ -55,27 +58,20 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#172033"))
             setPadding(8, 6, 8, 6)
         }
-        listOf("⏸" to 0, "▶x1" to 1, "⏩x3" to 3).forEach { (label, spd) ->
+        listOf("⏸ Пауза" to 0, "▶ x1" to 1, "⏩ x3" to 3).forEach { (label, spd) ->
             controlBar.addView(Button(this).apply {
-                text = label; textSize = 10f
+                text = label
+                textSize = 10f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener { if (!state.isGameOver) { state.speed = spd; updateStatusBar() } }
             })
         }
         controlBar.addView(Button(this).apply {
-            text = "Війна/Мир"; textSize = 10f
+            text = "⚔️ Війна / Мир"
+            textSize = 10f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f)
             setOnClickListener { WarAndWeather.toggleWarPeace(state); updateStatusBar(); switchTab(currentTab) }
         })
-        val langBtn = Button(this).apply {
-            text = "🌐 ${Loc.current.code}"; textSize = 10f
-            setOnClickListener {
-                val langs = Lang.values()
-                Loc.current = langs[(langs.indexOf(Loc.current) + 1) % langs.size]
-                text = "🌐 ${Loc.current.code}"
-                refreshNavLabels()
-                switchTab(currentTab)
-            }
-        }
-        controlBar.addView(langBtn)
         root.addView(controlBar)
 
         contentContainer = FrameLayout(this).apply {
@@ -127,13 +123,14 @@ class MainActivity : AppCompatActivity() {
             state.isInRada -> "🏛 Депутат Ради"
             else -> "📢 Поза Радою"
         }
+        val presCleanName = state.currentPresident.name.substringBefore(" / ")
         val capWarn = if (state.currentPresident.proRussiaVector >= 35)
             "\n⚠️ РИЗИК ЗДАЧІ КРАЇНИ ПРЕЗИДЕНТОМ: ${state.capitulationProgress.toInt()}%!" else ""
 
         statusText.text =
             "${state.day}.${state.month}.${state.year} | $warTxt | $roleTxt\n" +
-            "През: ${state.currentPresident.name} | Строй: ${state.regimeName}\n" +
-            "Нас: ${String.format("%.2f", state.populationMln)} млн | Вне політики: ${state.apoliticalRate.toInt()}% | Погода: ${state.weatherStatus}\n" +
+            "През: $presCleanName | Лад: ${state.regimeName}\n" +
+            "Нас: ${String.format("%.2f", state.populationMln)} млн | Поза політикою: ${state.apoliticalRate.toInt()}% | Погода: ${state.weatherStatus}\n" +
             "Казна: ${String.format("%.1f", state.treasuryBln)} млрд | ЗВР: $${String.format("%.1f", state.fxReservesBln)}B | USD: ${String.format("%.2f", state.usdRate)} | EUR: ${String.format("%.2f", state.eurRate)} | Інфл: ${String.format("%.1f", state.inflationRate)}%\n" +
             "Корупція: ${state.corruption.toInt()}% | Ненависть: ${state.presidentHatred.toInt()}% | Еко/Рад: ${state.pollutionLevel.toInt()}%/${state.radiationLevel.toInt()}% | Довіра/Недов: ${state.playerTrust.toInt()}%/${state.playerDistrust.toInt()}%$capWarn"
     }
