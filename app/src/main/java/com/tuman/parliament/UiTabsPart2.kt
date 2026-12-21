@@ -38,28 +38,76 @@ object UiTabsPart2 {
             list.addView(billCard)
         }
 
-        // Блок подкупа за болотную валюту ₽ с 4 рандомными исходами
+        // Динамические цены на подкуп в зависимости от коррупции, года и силы НАБУ/ВАКС
+        val costRada = SwampBribes.getDynamicBribeCost(s, SwampBribes.getTargetBaseCost(0)).toInt()
+        val costMedia = SwampBribes.getDynamicBribeCost(s, SwampBribes.getTargetBaseCost(1)).toInt()
+        val costParty = SwampBribes.getDynamicBribeCost(s, SwampBribes.getTargetBaseCost(2)).toInt()
+        val costRaid = SwampBribes.getDynamicBribeCost(s, 28.0).toInt()
+
         list.addView(TextView(ctx).apply {
-            text = "\n₽ ТІНЬОВІ ПІДКУПИ ЗА БОЛОТНУ ВАЛЮТУ (Баланс: ${CrisesAndSwamp.swampRubles.toInt()} млрд ₽):"
+            text = "\n₽ ТІНЬОВІ ПІДКУПИ (Баланс: ${CrisesAndSwamp.swampRubles.toInt()} млрд ₽ | Ставки залежать від НАБУ і року):"
             setTextColor(Color.parseColor("#FCA5A5")); textSize = 13f; setPadding(0, 8, 0, 6)
         })
         val bribeRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         bribeRow.addView(Button(ctx).apply {
-            text = "Підкуп Ради (40₽)"; textSize = 10f
+            text = "Рада (${costRada}₽)"; textSize = 10f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { Toast.makeText(ctx, SwampBribes.attemptBribe(s, 0), Toast.LENGTH_LONG).show(); onUpdate(); onRefreshTab() }
         })
         bribeRow.addView(Button(ctx).apply {
-            text = "Підкуп ЗМІ (40₽)"; textSize = 10f
+            text = "ЗМІ (${costMedia}₽)"; textSize = 10f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { Toast.makeText(ctx, SwampBribes.attemptBribe(s, 1), Toast.LENGTH_LONG).show(); onUpdate(); onRefreshTab() }
         })
         bribeRow.addView(Button(ctx).apply {
-            text = "Рейтинг партії (40₽)"; textSize = 10f
+            text = "Партія (${costParty}₽)"; textSize = 10f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { Toast.makeText(ctx, SwampBribes.attemptBribe(s, 2), Toast.LENGTH_LONG).show(); onUpdate(); onRefreshTab() }
         })
         list.addView(bribeRow)
+
+        // Раздел СИЗО и облав: кто сидит, за что, срок и выкуп
+        list.addView(TextView(ctx).apply {
+            text = "\n🚓 СІЗО ТА ОБЛАВИ НАБУ / СБУ (Хто зараз сидить: ${CrisesAndSwamp.inmates.size}):"
+            setTextColor(Color.parseColor("#93C5FD")); textSize = 14f; setPadding(0, 10, 0, 6)
+        })
+        list.addView(Button(ctx).apply {
+            text = "🕵️ Замовити облаву СБУ/ДБР на конкурента (${costRaid} млрд ₽)"
+            setBackgroundColor(Color.parseColor("#1E3A8A")); textSize = 11f
+            setOnClickListener { Toast.makeText(ctx, SwampBribes.orderRaidOnRival(s), Toast.LENGTH_LONG).show(); onUpdate(); onRefreshTab() }
+        })
+
+        if (CrisesAndSwamp.inmates.isEmpty()) {
+            list.addView(TextView(ctx).apply {
+                text = "У СІЗО зараз порожньо — антикорупційні органи готують нові обшуки."
+                setTextColor(Color.parseColor("#94A3B8")); textSize = 12f; setPadding(0, 6, 0, 8)
+            })
+        } else {
+            CrisesAndSwamp.inmates.toList().forEach { inmate ->
+                val bailCost = SwampBribes.getDynamicBribeCost(s, inmate.baseBailRub).toInt()
+                val inmateCard = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundColor(Color.parseColor("#1E293B"))
+                    setPadding(16, 12, 16, 12)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        setMargins(0, 6, 0, 6)
+                    }
+                }
+                inmateCard.addView(TextView(ctx).apply {
+                    text = "🔒 ${inmate.name} — ${inmate.role}\nСтаття: ${inmate.crime} | Залишилось: ${inmate.daysLeft} дн."
+                    setTextColor(Color.WHITE); textSize = 12f
+                })
+                inmateCard.addView(Button(ctx).apply {
+                    text = "⚖️ Внести заставу в Печерському суді (${bailCost} млрд ₽)"
+                    textSize = 10f
+                    setOnClickListener {
+                        Toast.makeText(ctx, SwampBribes.bailOutInmate(s, inmate), Toast.LENGTH_LONG).show()
+                        onUpdate(); onRefreshTab()
+                    }
+                })
+                list.addView(inmateCard)
+            }
+        }
 
         list.addView(TextView(ctx).apply {
             text = "\n🌍 КРЕДИТИ, ДИПЛОМАТІЯ ТА ІМПІЧМЕНТ:"
