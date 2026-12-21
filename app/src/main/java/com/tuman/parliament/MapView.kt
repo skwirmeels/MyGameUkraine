@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.widget.Toast
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -55,7 +56,7 @@ class MapView(context: Context, private val s: GameState) : View(context) {
     }
 
     private val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#EE0F172A")
+        color = Color.parseColor("#F00F172A")
     }
     private val cardStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -64,12 +65,21 @@ class MapView(context: Context, private val s: GameState) : View(context) {
     }
     private val cardTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = 36f
+        textSize = 35f
         isFakeBoldText = true
     }
     private val cardTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#CBD5E1")
-        textSize = 28f
+        textSize = 27f
+    }
+    private val btnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#1D4ED8")
+    }
+    private val btnTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 26f
+        textAlign = Paint.Align.CENTER
+        isFakeBoldText = true
     }
 
     private var scaleFactor = 1.65f
@@ -198,7 +208,7 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 floodFill(sx, sy, seaColor, alpha = 0.72f, kind = 1)
             }
 
-            // 2. Все 25 регионов Украины (включая Буджак и Керчь)
+            // 2. Все 25 регионов Украины (включая Одессу, Запорожье и весь Крым)
             for (reg in s.regions) {
                 val color = when {
                     reg.id == selId -> Color.parseColor("#FACC15")
@@ -240,27 +250,22 @@ class MapView(context: Context, private val s: GameState) : View(context) {
             paintedMap?.recycle()
             paintedMap = bmp
         }
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        canvas.drawColor(Color.parseColor("#0B1120"))
-
-        rebuildPaintedMapIfNeeded()
-
-        canvas.save()
-        canvas.translate(offsetX, offsetY)
-        canvas.scale(scaleFactor, scaleFactor)
-
-        val mapWpx = 1100f
-        val mapHpx = 760f
-        val destRect = RectF(0f, 0f, mapWpx, mapHpx)
-
-        (paintedMap ?: baseMap)?.let {
-            canvas.drawBitmap(it, null, destRect, paint)
-        }
-
-        for (y in 0 until s.mapH) {
+    
+}
+override fun onDraw(canvas: Canvas) {
+super.onDraw(canvas)
+canvas.drawColor(Color.parseColor("#0B1120"))
+rebuildPaintedMapIfNeeded()
+canvas.save()
+canvas.translate(offsetX, offsetY)
+canvas.scale(scaleFactor, scaleFactor)
+val mapWpx = 1100f
+val mapHpx = 760f
+val destRect = RectF(0f, 0f, mapWpx, mapHpx)
+(paintedMap ?: baseMap)?.let {
+canvas.drawBitmap(it, null, destRect, paint)
+}
+for (y in 0 until s.mapH) {
 for (x in 0 until s.mapW) {
 if (s.sabotageGrid[y * s.mapW + x] == 1.toByte()) {
 paint.color = Color.parseColor("#F59E0B")
@@ -288,27 +293,40 @@ s.selectedRegion?.let { reg ->
 drawRegionCard(canvas, reg)
 }
 }
+private fun getActionBtnRect(): RectF {
+val margin = 24f
+val cardH = 315f
+val top = height - cardH - 16f
+return RectF(margin + 26f, top + 225f, width - margin - 26f, top + 292f)
+}
 private fun drawRegionCard(canvas: Canvas, reg: RegionInfo) {
 val margin = 24f
-val cardH = 255f
+val cardH = 315f
 val rect = RectF(margin, height - cardH - 16f, width - margin, height - 16f)
 cardStrokePaint.color = if (reg.isOccupied) Color.parseColor("#EF4444") else Color.parseColor("#3B82F6")
 canvas.drawRoundRect(rect, 22f, 22f, cardBgPaint)
 canvas.drawRoundRect(rect, 22f, 22f, cardStrokePaint)
-val status = if (reg.isOccupied) "🔴 ОКУПОВАНО РФ (доходи втрачено)" else "🔵 ПІД КОНТРОЛЕМ УКРАЇНИ"
+val status = if (reg.isOccupied) "🔴 ОКУПОВАНО РФ (доходи втрачено)" else "🔵 ПІД КОНТРОЛЕМ УКРАЇНИ (Лояльність: ${reg.loyalty}%)"
 val x = rect.left + 26f
-var y = rect.top + 46f
+var y = rect.top + 44f
 canvas.drawText("${reg.name}   [✕]", x, y, cardTitlePaint)
-y += 40f
+y += 38f
 cardTextPaint.color = if (reg.isOccupied) Color.parseColor("#FCA5A5") else Color.parseColor("#86EFAC")
 canvas.drawText(status, x, y, cardTextPaint)
-y += 38f
+y += 36f
 cardTextPaint.color = Color.parseColor("#E2E8F0")
-canvas.drawText("Мер: ${reg.mayor}  |  Нас.: ${reg.populationMln} млн", x, y, cardTextPaint)
-y += 38f
+canvas.drawText("Мер: \({reg.mayor}  \vert{}  Нас.: \){reg.populationMln} млн", x, y, cardTextPaint)
+y += 36f
 val inc = if (reg.isOccupied) 0.0 else reg.monthlyIncomeBln
 val exp = if (reg.isOccupied) 0.0 else reg.monthlyExpenseBln
-canvas.drawText("Доходи: +${String.format("%.2f", inc)} млрд/міс  |  Витрати: -${String.format("%.2f", exp)} млрд/міс", x, y, cardTextPaint)
+canvas.drawText("Доходи: +\({String.format("\%.2f", inc)} млрд/міс  \vert{}  Витрати: -\){String.format("%.2f", exp)} млрд/міс", x, y, cardTextPaint)
+if (!reg.isOccupied) {
+val btnRect = getActionBtnRect()
+val bribeCost = SwampBribes.getDynamicBribeCost(s, 18.0).toInt()
+btnPaint.color = Color.parseColor("#1D4ED8")
+canvas.drawRoundRect(btnRect, 14f, 14f, btnPaint)
+canvas.drawText("🤝 Підкупити мера (${bribeCost} млрд ₽ -> +лояльність)", btnRect.centerX(), btnRect.centerY() + 9f, btnTextPaint)
+}
 }
 override fun onTouchEvent(event: MotionEvent): Boolean {
 scaleDetector.onTouchEvent(event)
@@ -340,7 +358,15 @@ handleMapTap(event.x, event.y)
 return true
 }
 private fun handleMapTap(touchX: Float, touchY: Float) {
-if (s.selectedRegion != null && touchY >= height - 280f) {
+val currentReg = s.selectedRegion
+if (currentReg != null && touchY >= height - 340f) {
+val btnRect = getActionBtnRect()
+if (!currentReg.isOccupied && btnRect.contains(touchX, touchY)) {
+val res = RegionsRepository.bribeMayor(s, currentReg)
+Toast.makeText(context, res, Toast.LENGTH_LONG).show()
+invalidate()
+return
+}
 s.selectedRegion = null
 invalidate()
 return
