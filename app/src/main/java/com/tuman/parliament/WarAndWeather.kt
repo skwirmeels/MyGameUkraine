@@ -28,10 +28,14 @@ object WarAndWeather {
             EndgameAndStats.reset()
             DemographicsAndLife.reset()
             EconomyEngine.resetConstructions()
+            WorldRepository.reset()
+            PoliticsEngine.populismFatigue = 0f
+            PoliticsEngine.pendingPopulismInflation = 0f
         }
 
         EconomyEngine.updateTechEras(s)
         EconomyEngine.tickConstructions(s)
+        PoliticsEngine.tickPopulismHangover(s)
         PartiesRepository.tickPartyDynamics(s)
         OligarchsRepository.tickOligarchs(s)
         CrisesAndSwamp.tickCrises(s)
@@ -41,7 +45,15 @@ object WarAndWeather {
             s.day = 1; s.month++
             if (s.month > 12) { s.month = 1; s.year++ }
             EconomyEngine.processMonthly(s)
+            WorldRepository.tickWorldMonthly(s)
             DemographicsAndLife.processMonthlyDemographics(s)
+
+            // Проевропейский президент сам плавно подтягивает реформы НАБУ и армии под стандарты НАТО
+            if (s.currentPresident.proRussiaVector < 15 && !s.isAtWar) {
+                s.budgetItems[10].allocation = min(200f, s.budgetItems[10].allocation + 1.5f)
+                s.budgetItems[0].allocation = min(200f, s.budgetItems[0].allocation + 1.5f)
+                s.corruption = max(5f, s.corruption - 0.4f)
+            }
 
             if (DiplomacyAndSave.totalDebtBln > 0.0) {
                 val payment = min(DiplomacyAndSave.totalDebtBln, 2.5)
@@ -85,7 +97,7 @@ object WarAndWeather {
         }
 
         if (s.currentPresident.proRussiaVector >= 35) {
-            val speedSurrender = (s.currentPresident.proRussiaVector / 100f) * 0.5f * (1.3f - (nabuAvg / 150f).coerceIn(0.2f, 1.0f))
+            val speedSurrender = (s.currentPresident.proRussiaVector / 100f) * 0.4f * (1.3f - (nabuAvg / 150f).coerceIn(0.2f, 1.0f))
             val prevCap = s.capitulationProgress
             s.capitulationProgress = (s.capitulationProgress + speedSurrender).coerceIn(0f, 100f)
             if (prevCap < 100f && s.capitulationProgress >= 100f) {
@@ -98,13 +110,16 @@ object WarAndWeather {
             s.capitulationProgress = max(0f, s.capitulationProgress - 0.5f)
         }
 
+        // Если президент пророссийский — РФ НЕ нападает и НЕ захватывает территории
         if (s.year == 2014 && s.month == 2 && !s.event2014Triggered) {
             s.event2014Triggered = true
-            if (s.currentPresident.id == "yanukovych" && (s.corruption > 45f || defenseAvg < 115f)) {
+            if (s.currentPresident.proRussiaVector >= 35) {
+                s.addLog("2014 рік: Через проросійський курс президента РФ не вторгається, але корупція та залежність від Кремля зростають.")
+            } else if (s.currentPresident.id == "yanukovych" && (s.corruption > 45f || defenseAvg < 115f)) {
                 s.presidentHatred = 95f
                 for (y in 72..84) for (x in 74..93) if (s.ownerGrid[y * s.mapW + x] == 1.toByte()) s.ownerGrid[y * s.mapW + x] = 2
                 for (y in 47..64) for (x in 96..116) if (s.ownerGrid[y * s.mapW + x] == 1.toByte()) s.ownerGrid[y * s.mapW + x] = 2
-                s.addLog("КРИЗА 2014: Революція та гібридна окупація Криму й частини Донбасу (без повномасштабної війни)!")
+                s.addLog("КРИЗА 2014: Революція та гібридна окупація Криму й частини Донбасу!")
             } else {
                 s.addLog("2014 рік: Завдяки сильним інститутам країна уникнула окупації Криму та Донбасу!")
             }
@@ -112,7 +127,9 @@ object WarAndWeather {
 
         if (s.year == 2022 && s.month == 2 && !s.event2022Triggered) {
             s.event2022Triggered = true
-            if (defenseAvg < 135f || s.currentPresident.proRussiaVector >= 35) {
+            if (s.currentPresident.proRussiaVector >= 35) {
+                s.addLog("2022 рік: Проросійський президент утримав РФ від вторгнення, але країна застрягла в корупції (+30%) та поза НАТО.")
+            } else if (defenseAvg < 135f) {
                 s.isAtWar = true
                 s.addLog("2022 РІК: Повномасштабне вторгнення! Воєнний стан, вибори заморожено.")
             } else {
@@ -162,7 +179,7 @@ object WarAndWeather {
         if (s.isAtWar) simulateFrontline(s, defenseAvg, sabotageCount)
 
         if (s.isInRada && s.activeExternalBill == null && Random.nextFloat() < 0.06f) {
-            s.activeExternalBill = PoliticsEngine.generateExternalBill()
+            s.activeExternalBill = PoliticsEngine.generateExternalBill(s)
         }
 
         if (s.presidentHatred >= 99.5f) {
@@ -188,31 +205,41 @@ object WarAndWeather {
 
         RegionsRepository.syncRegionsWithGrid(s, applyCapturePenalties = true)
     }
-
-    private fun simulateFrontline(s: GameState, defenseAvg: Float, sabotageCount: Int) {
-        val uavPowerPerFactory = when {
-            s.year < 2014 -> 0.04f
-            s.year < 2022 -> 0.09f
-            else -> 0.15f
-        }
-        val uavBonus = s.industries[0].count * uavPowerPerFactory
-        val milBonus = s.industries[1].count * 0.08f
-        val playerPower = (defenseAvg / 100f + uavBonus + milBonus) * s.currentPresident.frontMod *
-                (1f - s.corruption / 160f) * (1f - min(0.6f, sabotageCount * 0.05f))
-        val enemyPower = 0.90f
-
-        repeat(25) {
-            val x = Random.nextInt(27, s.mapW - 2)
-            val y = Random.nextInt(14, 86)
-            val idx = y * s.mapW + x
-            val owner = s.ownerGrid[idx]
-            if (owner == 1.toByte() || owner == 2.toByte()) {
-                val nIdx = (y + Random.nextInt(-1, 2)) * s.mapW + (x + Random.nextInt(-1, 2))
-                val neighbor = s.ownerGrid[nIdx]
-                if (owner == 1.toByte() && neighbor == 2.toByte() && Random.nextFloat() * (playerPower + enemyPower) < playerPower * 0.55f) {
-                    s.ownerGrid[nIdx] = 1
-} else if (owner == 2.toByte() && neighbor == 1.toByte() && Random.nextFloat() * (playerPower + enemyPower) < enemyPower * 0.52f) {
+private fun simulateFrontline(s: GameState, defenseAvg: Float, sabotageCount: Int) {
+val uavPowerPerFactory = when {
+s.year < 2014 -> 0.04f
+s.year < 2022 -> 0.09f
+else -> 0.15f
+}
+val uavBonus = s.industries[0].count * uavPowerPerFactory
+val milBonus = s.industries[1].count * 0.08f
+val foreignWeaponsBonus = WorldRepository.getTotalGroundWeaponsBonus()
+val (_, aaTechMult) = RegionsRepository.getAirDefenseTechEra(s.year)
+val totalAaDivisions = s.regions.filter { !it.isOccupied }.sumOf { it.airDefenseBatteries }
+val aaShieldBonus = totalAaDivisions * 0.04f * aaTechMult
+val natoSupportBonus = if (WorldRepository.ukraineInNato) 0.65f else 0f
+val playerPower = (defenseAvg / 100f + uavBonus + milBonus + foreignWeaponsBonus + aaShieldBonus + natoSupportBonus) *
+s.currentPresident.frontMod * (1f - s.corruption / 160f) * (1f - min(0.6f, sabotageCount * 0.05f))
+val natoEnemyCount = WorldRepository.countries.count { it.isAtWarWithUkraine }
+val enemyPower = 0.90f + (natoEnemyCount * 0.35f)
+repeat(25) {
+val x = Random.nextInt(27, s.mapW - 2)
+val y = Random.nextInt(14, 86)
+val idx = y * s.mapW + x
+val owner = s.ownerGrid[idx]
+if (owner == 1.toByte() || owner == 2.toByte()) {
+val nIdx = (y + Random.nextInt(-1, 2)) * s.mapW + (x + Random.nextInt(-1, 2))
+val neighbor = s.ownerGrid[nIdx]
+if (owner == 1.toByte() && neighbor == 2.toByte() && Random.nextFloat() * (playerPower + enemyPower) < playerPower * 0.55f) {
+s.ownerGrid[nIdx] = 1
+} else if (owner == 2.toByte() && neighbor == 1.toByte()) {
+// Если в области стоят батареи ПВО — они дополнительно тормозят захват
+val regId = s.regionGrid[nIdx].toInt()
+val regAa = if (regId in 1..s.regions.size) s.regions[regId - 1].airDefenseBatteries else 0
+val aaDeflect = (regAa * 0.08f * aaTechMult).coerceAtMost(0.65f)
+if (Random.nextFloat() > aaDeflect && Random.nextFloat() * (playerPower + enemyPower) < enemyPower * 0.52f) {
 s.ownerGrid[nIdx] = 2
+}
 }
 }
 }
