@@ -227,12 +227,12 @@ object MayorCandidatesEngine {
                             s.addLog(verdict)
                             AlertDialog.Builder(ctx).setTitle("Вердикт НАБУ").setMessage(verdict).setPositiveButton("OK", null).show()
                             onUpdated()
-                        }
+                         }
                     }
-.setNegativeButton("Назад", null)
-.show()
-}
-.setNegativeButton("Закрити", null)
-.show()
-}
+                    .setNegativeButton("Назад", null)
+                    .show()
+            }
+            .setNegativeButton("Закрити", null)
+            .show()
+    }
 }
