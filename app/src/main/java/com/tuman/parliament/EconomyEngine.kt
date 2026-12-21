@@ -103,8 +103,8 @@ object EconomyEngine {
         s.fxReservesBln -= 3.0
         s.usdRate = max(2.0f, s.usdRate * 0.94f)
         s.eurRate = max(2.0f, s.eurRate * 0.94f)
-        val minInfByCorruption = 3.0f + (s.corruption * 0.35f)
-        s.inflationRate = max(minInfByCorruption, s.inflationRate - 1.2f)
+        val minInfByCorruption = 3.0f + (s.corruption * 0.14f)
+        s.inflationRate = max(minInfByCorruption, s.inflationRate - 1.5f)
         val msg = "НБУ продав $3 млрд із ЗВР: курс USD = ${String.format("%.2f", s.usdRate)}."
         s.addLog(msg)
         return msg
@@ -113,21 +113,22 @@ object EconomyEngine {
     fun printMoney(s: GameState): String {
         if (!s.isInRada || s.isImprisoned) return "Тільки депутат у Раді може проголосувати за емісію!"
         s.treasuryBln += 40.0
-        s.inflationRate += 5.5f
-        s.usdRate *= 1.07f
-        s.eurRate *= 1.07f
+        s.inflationRate = min(95f, s.inflationRate + 4.5f)
+        s.usdRate *= 1.06f
+        s.eurRate *= 1.06f
         val msg = "Надруковано 40 млрд грн на пенсії! Інфляція зросла до ${String.format("%.1f", s.inflationRate)}%."
         s.addLog(msg)
         return msg
     }
 
     fun updateExchangeRates(s: GameState) {
-        val monthlyFxPressure = if (s.fxReservesBln < 10.0) 1.03 else 1.005
-        val monthlyCorruptionDrag = 1.0 + s.corruption / 4000.0
-        val monthlyInflationDrag = 1.0 + s.inflationRate / 1800.0
+        val monthlyFxPressure = if (s.fxReservesBln < 8.0) 1.015 else 1.0015
+        val monthlyCorruptionDrag = 1.0 + s.corruption / 18000.0
+        val cappedInf = s.inflationRate.coerceIn(0f, 80f)
+        val monthlyInflationDrag = 1.0 + max(0f, cappedInf - 8f) / 4500.0
         val weeklyMultiplier = (monthlyFxPressure * monthlyCorruptionDrag * monthlyInflationDrag)
             .pow(7.0 / 30.0).toFloat()
-        s.usdRate = (s.usdRate * weeklyMultiplier).coerceIn(2.0f, 500.0f)
+        s.usdRate = (s.usdRate * weeklyMultiplier).coerceIn(4.5f, 120.0f)
         s.eurRate = s.usdRate * 1.08f
     }
 
@@ -159,7 +160,7 @@ object EconomyEngine {
             cryptoCount * (s.btcPriceUsd / 12000.0) * 1.6
         } else 0.0
 
-        val antiCorruptionIncomeMult = (1.35 - (s.corruption / 100.0) * 0.75).coerceIn(0.55, 1.35)
+        val antiCorruptionIncomeMult = (1.28 - (s.corruption / 100.0) * 0.45).coerceIn(0.75, 1.28)
 
         val controlledRegions = s.regions.filter { !it.isOccupied }
         val regionsIncome = controlledRegions.sumOf { it.monthlyIncomeBln * (0.85 + it.loyalty / 300.0) }
@@ -168,45 +169,44 @@ object EconomyEngine {
         s.exportBln = (agroIndCount * 0.45 + chemCount * 0.65 + farmCount * 0.25 +
                 (aesCount + tesCount) * 0.15 + max(0.0, cryptoProfit)) * antiCorruptionIncomeMult +
                 energyReport.exportUsdBln
-        s.fxReservesBln = (s.fxReservesBln + s.exportBln * 0.25 - (if (s.isAtWar) 0.6 else 0.1)).coerceAtLeast(0.5)
+        s.fxReservesBln = (s.fxReservesBln + s.exportBln * 0.25 - (if (s.isAtWar) 0.5 else 0.08)).coerceIn(1.0, 150.0)
 
         val ecoBudget = s.budgetItems[48].allocation
-        s.pollutionLevel = (15f + chemCount * 4.5f + tesCount * 3.5f + milCount * 2.5f - (ecoBudget - 100f) * 0.1f).coerceIn(5f, 100f)
-        if (aesCount > 0 && s.isAtWar && Random.nextFloat() < 0.05f) {
-            s.radiationLevel = min(100f, s.radiationLevel + 8f)
+        s.pollutionLevel = (15f + chemCount * 3.5f + tesCount * 2.5f + milCount * 2.0f - (ecoBudget - 100f) * 0.1f).coerceIn(5f, 100f)
+        if (aesCount > 0 && s.isAtWar && Random.nextFloat() < 0.04f) {
+            s.radiationLevel = min(100f, s.radiationLevel + 6f)
             s.addLog("ТРИВОГА: Обстріл біля енергоблоку АЕС! Рівень радіації: ${s.radiationLevel.toInt()}%!")
         }
 
         val socAvg = s.budgetItems.filter { it.category == 3 }.map { it.allocation }.average().toFloat()
-        val uavIncomeMult = if (s.year >= 2014) 0.8 else 0.5
-        val rawIncome = regionsIncome * 0.45 + (s.populationMln * 0.14) + chemCount * 1.4 + agroIndCount * 0.9 + uavCount * uavIncomeMult + cryptoProfit
+        val uavIncomeMult = if (s.year >= 2014) 0.9 else 0.6
+        val baseTaxRevenue = 14.0 + (s.populationMln * 0.26)
+        val rawIncome = baseTaxRevenue + regionsIncome * 0.55 + chemCount * 1.6 + agroIndCount * 1.1 + uavCount * uavIncomeMult + cryptoProfit
         s.monthlyIncome = rawIncome * antiCorruptionIncomeMult + energyReport.incomeBln
-        s.monthlyExpenses = regionsExpense * 0.45 + (socAvg / 100.0) * 5.5 +
-                (if (s.isAtWar) 7.5 else 3.0) + cryptoCount * 0.5 + energyReport.expensesBln
 
-        val balance = s.monthlyIncome - s.monthlyExpenses
-        s.treasuryBln += balance
+        // Сглаживаем энергетические расходы, чтобы бюджет не проваливался в -100 млрд/мес
+        val safeEnergyExp = energyReport.expensesBln.coerceAtMost(energyReport.incomeBln + 6.0)
+        s.monthlyExpenses = regionsExpense * 0.50 + (socAvg / 100.0) * 6.5 +
+                (if (s.isAtWar) 9.0 else 3.5) + cryptoCount * 0.5 + safeEnergyExp
 
-        // Жёсткая связка коррупции и инфляции:
-        // При 60% коррупции минимальный порог инфляции = 3 + 60*0.35 = 24%, плюс ежемесячный разгон цен
-        val minInflationFloor = 3.0f + (s.corruption * 0.35f)
-        val corruptionInflationPush = if (s.corruption > 35f) (s.corruption - 35f) * 0.045f else 0f
+        val balance = (s.monthlyIncome - s.monthlyExpenses).coerceIn(-25.0, 45.0)
+        s.treasuryBln = (s.treasuryBln + balance).coerceIn(-350.0, 9999.0)
 
-        if (balance < 0) {
-            s.inflationRate += (-balance * 0.35).toFloat() + corruptionInflationPush
+        val minInflationFloor = (3.5f + (s.corruption * 0.14f)).coerceIn(4.0f, 18.0f)
+        if (balance < -2.0) {
+            s.inflationRate = (s.inflationRate + (-balance * 0.08).toFloat()).coerceIn(minInflationFloor, 95.0f)
         } else {
-            s.inflationRate = max(minInflationFloor, s.inflationRate - 0.35f + corruptionInflationPush)
+            s.inflationRate = max(minInflationFloor, s.inflationRate - 0.35f)
         }
-        s.inflationRate = max(minInflationFloor, s.inflationRate)
 
-        val maxPop = controlledRegions.sumOf { it.populationMln }.coerceAtLeast(12.0)
-        if (s.inflationRate in 18f..45f && s.fxReservesBln > 8.0) {
-            s.populationMln = max(10.0, s.populationMln - 0.14)
+        val maxPop = controlledRegions.sumOf { it.populationMln }.coerceAtLeast(15.0)
+        if (s.inflationRate in 22f..45f) {
+            s.populationMln = max(15.0, s.populationMln - 0.025)
         } else if (s.inflationRate > 45f) {
-            s.populationMln = max(10.0, s.populationMln - 0.03)
-            s.presidentHatred = min(100f, s.presidentHatred + 3.5f)
+            s.populationMln = max(15.0, s.populationMln - 0.05)
+            s.presidentHatred = min(100f, s.presidentHatred + 1.5f)
         } else {
-            s.populationMln = min(maxPop, s.populationMln + 0.02)
+            s.populationMln = min(maxPop, s.populationMln + 0.015)
         }
     }
 }
