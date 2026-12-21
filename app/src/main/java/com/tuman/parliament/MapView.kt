@@ -132,7 +132,7 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 val r = (pixel shr 16) and 0xFF
                 val g = (pixel shr 8) and 0xFF
                 val b = pixel and 0xFF
-                return (r + g + b) < 380
+                return (r + g + b) < 420
             }
 
             for (i in pixels.indices) {
@@ -204,23 +204,24 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 }
             }
 
-            // 1. Все 25 регионов Украины (включая Одессу, Запорожье и весь Крым)
+            // 1. Все 25 регионов Украины заливаются первыми строго по своим чёрным границам (kind = 2)
             for (reg in s.regions) {
                 val color = when {
                     reg.id == selId -> Color.parseColor("#FACC15")
                     reg.isOccupied -> Color.parseColor("#DC2626")
                     else -> Color.parseColor("#2563EB")
                 }
-                floodFill(reg.normX, reg.normY, color, alpha = 0.58f, kind = 2)
+                floodFill(reg.normX, reg.normY, color, alpha = 0.60f, kind = 2)
                 for ((ex, ey) in reg.extraSeeds) {
-                    floodFill(ex, ey, color, alpha = 0.58f, kind = 2)
+                    floodFill(ex, ey, color, alpha = 0.60f, kind = 2)
                 }
             }
 
-            // 2. Моря: раскрашиваем только незанятые области вне сетки Украины
+            // 2. Чёрное, Азовское и соседние моря (kind = 1, не заходят на Украину!)
             val seaColor = Color.parseColor("#0284C7")
             val seaSeeds = listOf(
                 0.48f to 0.70f, 0.62f to 0.71f, 0.72f to 0.67f,
+                0.645f to 0.595f, 0.625f to 0.615f,
                 0.16f to 0.08f, 0.12f to 0.72f, 0.34f to 0.88f,
                 0.96f to 0.75f
             )
@@ -228,53 +229,21 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 floodFill(sx, sy, seaColor, alpha = 0.72f, kind = 1)
             }
 
-            // 3. Точная сетка Украины перекрывает возможные потеки заливки
-            for (gy in 0 until s.mapH) {
-                for (gx in 0 until s.mapW) {
-                    val owner = s.ownerGrid[gy * s.mapW + gx].toInt()
-                    if (owner != 1 && owner != 2) continue
-
-                    val regId = s.regionGrid[gy * s.mapW + gx].toInt()
-                    val reg = s.regions.firstOrNull { it.id == regId } ?: continue
-                    val color = when {
-                        reg.id == selId -> Color.parseColor("#FACC15")
-                        reg.isOccupied || owner == 2 -> Color.parseColor("#DC2626")
-                        else -> Color.parseColor("#2563EB")
-                    }
-                    val tr = (color shr 16) and 0xFF
-                    val tg = (color shr 8) and 0xFF
-                    val tb = color and 0xFF
-                    val left = (gx.toFloat() / s.mapW * w).toInt()
-                    val right = (((gx + 1).toFloat() / s.mapW * w).toInt()).coerceAtMost(w)
-                    val top = (gy.toFloat() / s.mapH * h).toInt()
-                    val bottom = (((gy + 1).toFloat() / s.mapH * h).toInt()).coerceAtMost(h)
-
-                    for (py in top until bottom) {
-                        var pi = py * w + left
-                        for (px in left until right) {
-                            if (!borderMask[pi]) {
-                                val orig = pixels[pi]
-                                val or = (orig shr 16) and 0xFF
-                                val og = (orig shr 8) and 0xFF
-                                val ob = orig and 0xFF
-                                val nr = (or * 0.42f + tr * 0.58f).toInt()
-                                val ng = (og * 0.42f + tg * 0.58f).toInt()
-                                val nb = (ob * 0.42f + tb * 0.58f).toInt()
-                                pixels[pi] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
-                                claimKind[pi] = 2
-                            }
-                            pi++
-                        }
-                    }
-                }
-            }
-
-            // 4. Соседи: ЕС/Молдова, Беларусь, РФ, Турция, Кавказ
+            // 3. Соседи: сначала точечно все области Беларуси, затем ЕС/Молдова, Турция, Кавказ и РФ
             val euColor = Color.parseColor("#16A34A")
             val byColor = Color.parseColor("#7C3AED")
             val ruColor = Color.parseColor("#B91C1C")
             val turkeyColor = Color.parseColor("#D97706")
             val caucasusColor = Color.parseColor("#0D9488")
+
+            val belarusSeeds = listOf(
+                0.35f to 0.14f, 0.43f to 0.14f, 0.49f to 0.15f,
+                0.36f to 0.21f, 0.44f to 0.21f, 0.50f to 0.22f,
+                0.40f to 0.18f
+            )
+            for ((bx, by) in belarusSeeds) {
+                floodFill(bx, by, byColor, alpha = 0.54f, kind = 3)
+            }
 
             for (y in 2 until h - 2 step 4) {
                 for (x in 2 until w - 2 step 4) {
@@ -286,15 +255,15 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                     val neighborColor = when {
                         ny > 0.77f && nx > 0.40f -> turkeyColor
                         ny in 0.66f..0.82f && nx > 0.75f -> caucasusColor
-                        nx in 0.25f..0.48f && ny in 0.08f..0.28f -> byColor
-                        nx < 0.44f -> euColor
-                        else -> ruColor
-                    }
-                    floodFill(nx, ny, neighborColor, alpha = 0.50f, kind = 3)
-                }
-            }
-
-            bmp.setPixels(pixels, 0, w, 0, 0, w, h)
+Используйте код с осторожностью.
+nx in 0.28f..0.52f && ny in 0.08f..0.26f -> byColor
+nx < 0.44f -> euColor
+else -> ruColor
+}
+floodFill(nx, ny, neighborColor, alpha = 0.50f, kind = 3)
+}
+}
+bmp.setPixels(pixels, 0, w, 0, 0, w, h)
 paintedMap?.recycle()
 paintedMap = bmp
 }
@@ -323,7 +292,7 @@ canvas.drawCircle(sx, sy, 5f, paint)
 }
 }
 canvas.drawText("ПОЛЬЩА / ЄС (НАТО)", mapWpx * 0.16f, mapHpx * 0.24f, countryLabelPaint)
-canvas.drawText("БІЛОРУСЬ", mapWpx * 0.38f, mapHpx * 0.19f, countryLabelPaint)
+canvas.drawText("БІЛОРУСЬ", mapWpx * 0.41f, mapHpx * 0.19f, countryLabelPaint)
 canvas.drawText("РУМУНІЯ (НАТО) / МОЛДОВА", mapWpx * 0.29f, mapHpx * 0.54f, countryLabelPaint)
 canvas.drawText("ЧОРНЕ МОРЕ", mapWpx * 0.55f, mapHpx * 0.72f, countryLabelPaint)
 canvas.drawText("ТУРЕЧЧИНА (НАТО)", mapWpx * 0.58f, mapHpx * 0.85f, countryLabelPaint)
@@ -333,7 +302,8 @@ for (reg in s.regions) {
 val rx = reg.normX * mapWpx
 val ry = reg.normY * mapHpx
 if (reg.oilReservesMlnBarrels > 0.0 || reg.gasReservesBcm > 0.0 ||
-    reg.offshoreOilReservesMlnBarrels > 0.0 || reg.offshoreGasReservesBcm > 0.0) {
+reg.offshoreOilReservesMlnBarrels > 0.0 || reg.offshoreGasReservesBcm > 0.0
+) {
 canvas.drawText("⛽", rx, ry - 20f, aaBadgePaint)
 }
 if (reg.refineryCount > 0) {
@@ -398,10 +368,10 @@ canvas.drawText("Бюджет: +${String.format("%.2f", inc)} / -${String.format
 y += 34f
 cardTextPaint.textSize = 20f
 canvas.drawText(
-    "Нафта: ${String.format("%.1f", reg.oilReservesMlnBarrels + reg.offshoreOilReservesMlnBarrels)} млн бар. | " +
-            "Газ: ${String.format("%.0f", reg.gasReservesBcm + reg.offshoreGasReservesBcm)} млрд м³ | " +
-            "Житло: ${String.format("%.2f", reg.housingUnitsMln)} млн квартир",
-    x, y, cardTextPaint
+"Нафта: ${String.format("%.1f", reg.oilReservesMlnBarrels + reg.offshoreOilReservesMlnBarrels)} млн бар. | " +
+"Газ: ${String.format("%.0f", reg.gasReservesBcm + reg.offshoreGasReservesBcm)} млрд м³ | " +
+"Житло: ${String.format("%.2f", reg.housingUnitsMln)} млн квартир",
+x, y, cardTextPaint
 )
 cardTextPaint.textSize = 25f
 if (!reg.isOccupied) {
