@@ -67,8 +67,11 @@ object UiTabs {
 
     fun buildIndustriesTab(ctx: Context, s: GameState, onUpdate: () -> Unit, onRefreshTab: () -> Unit): View {
         val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 16, 20, 20) }
+        val btcHeader = if (s.year >= 2009) "\nКурс Bitcoin (для криптоферм): $${s.btcPriceUsd.toInt()}"
+                        else "\nТехнології епохи (${s.year} р.): Bitcoin з'явиться у 2009, БПЛА — у 2014"
+
         list.addView(TextView(ctx).apply {
-            text = "Експорт: $${String.format("%.2f", s.exportBln)}B/міс | Доходи: ${String.format("%.1f", s.monthlyIncome)} млрд | Витрати: ${String.format("%.1f", s.monthlyExpenses)} млрд\nКурс Bitcoin (для криптоферм): $${s.btcPriceUsd.toInt()}"
+            text = "Експорт: $${String.format("%.2f", s.exportBln)}B/міс | Доходи: ${String.format("%.1f", s.monthlyIncome)} млрд | Витрати: ${String.format("%.1f", s.monthlyExpenses)} млрд$btcHeader"
             setTextColor(Color.parseColor("#FDE047")); textSize = 13f; setPadding(0, 0, 0, 12)
         })
         list.addView(Button(ctx).apply {
@@ -85,9 +88,22 @@ object UiTabs {
                 orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#1E293B")); setPadding(18, 14, 18, 14)
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 10, 0, 10) }
             }
-            card.addView(TextView(ctx).apply { text = "${ind.name}\nКількість: ${ind.count} | Ціна: ${ind.costBln} млрд"; setTextColor(Color.WHITE); textSize = 14f })
+            val title = EconomyEngine.getDynamicIndustryName(s, ind)
+            val buildTime = EconomyEngine.getBuildDurationDays(ind.id)
+            val inProgress = EconomyEngine.activeConstructions.filter { it.industryId == ind.id }
+            val buildStatus = if (inProgress.isNotEmpty()) {
+                val minDays = inProgress.minOf { it.daysLeft }
+                "\n🔨 В розробці / будується: ${inProgress.size} од. (найближчий: $minDays дн.)"
+            } else ""
+
+            card.addView(TextView(ctx).apply {
+                text = "$title\nПрацює: ${ind.count} | Ціна: ${ind.costBln} млрд | Термін буд.: $buildTime дн.$buildStatus"
+                setTextColor(Color.WHITE); textSize = 14f
+            })
+            val isLockedCrypto = (ind.id == 7 && s.year < 2009)
             card.addView(Button(ctx).apply {
-                text = "Купити / Збудувати"
+                text = if (isLockedCrypto) "🔒 Доступно з 2009 року" else "🔨 Закласти будівництво ($buildTime дн.)"
+                isEnabled = !isLockedCrypto
                 setOnClickListener { Toast.makeText(ctx, EconomyEngine.buyIndustry(s, ind), Toast.LENGTH_SHORT).show(); onUpdate(); onRefreshTab() }
             })
             list.addView(card)
@@ -108,6 +124,7 @@ object UiTabs {
 
         s.candidates.sortedByDescending { it.popularity }.forEach { cand ->
             val isProRus = cand.proRussiaVector >= 35
+            val cleanName = cand.name.substringBefore(" / ")
             val card = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 setBackgroundColor(Color.parseColor(if (isProRus) "#3B1D2A" else "#1E293B"))
@@ -116,7 +133,7 @@ object UiTabs {
             }
             val warn = if (isProRus) " [⚠️ Проросійський]" else ""
             card.addView(TextView(ctx).apply {
-                text = "${cand.name}$warn — ${String.format("%.1f", cand.popularity)}%\n${cand.role}"
+                text = "$cleanName$warn — ${String.format("%.1f", cand.popularity)}%\n${cand.role}"
                 setTextColor(Color.WHITE); textSize = 14f
             })
 
@@ -124,7 +141,7 @@ object UiTabs {
             row.addView(Button(ctx).apply {
                 text = Loc.t("dossier"); textSize = 11f
                 setOnClickListener {
-                    AlertDialog.Builder(ctx).setTitle(cand.name)
+                    AlertDialog.Builder(ctx).setTitle(cleanName)
                         .setMessage("${cand.bioAndViews}\n\nПЛЮСИ: ${cand.pros}\n\nМІНУСИ: ${cand.cons}")
                         .setPositiveButton("OK", null).show()
                 }
