@@ -1,5 +1,6 @@
 package com.tuman.parliament
 
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -47,6 +48,13 @@ class MapView(context: Context, private val s: GameState) : View(context) {
         isFakeBoldText = true
         setShadowLayer(4f, 1.5f, 1.5f, Color.BLACK)
     }
+    private val aaBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#38BDF8")
+        textSize = 16f
+        textAlign = Paint.Align.CENTER
+        isFakeBoldText = true
+        setShadowLayer(4f, 1f, 1f, Color.BLACK)
+    }
     private val countryLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 24f
@@ -56,7 +64,7 @@ class MapView(context: Context, private val s: GameState) : View(context) {
     }
 
     private val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#F00F172A")
+        color = Color.parseColor("#F20F172A")
     }
     private val cardStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -65,19 +73,19 @@ class MapView(context: Context, private val s: GameState) : View(context) {
     }
     private val cardTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = 35f
+        textSize = 34f
         isFakeBoldText = true
     }
     private val cardTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#CBD5E1")
-        textSize = 27f
+        textSize = 25f
     }
     private val btnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#1D4ED8")
     }
     private val btnTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = 26f
+        textSize = 22f
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
     }
@@ -199,10 +207,10 @@ class MapView(context: Context, private val s: GameState) : View(context) {
             // 1. Чёрное, Азовское и соседние моря
             val seaColor = Color.parseColor("#0284C7")
             val seaSeeds = listOf(
-                0.48f to 0.70f, 0.62f to 0.71f, 0.72f to 0.67f, // Чёрное море
-                0.645f to 0.595f, 0.625f to 0.615f,               // Азовское море
-                0.16f to 0.08f, 0.12f to 0.72f, 0.34f to 0.88f,   // Балтика, Адриатика, Эгейское
-                0.96f to 0.75f                                    // Каспийское море
+                0.48f to 0.70f, 0.62f to 0.71f, 0.72f to 0.67f,
+                0.645f to 0.595f, 0.625f to 0.615f,
+                0.16f to 0.08f, 0.12f to 0.72f, 0.34f to 0.88f,
+                0.96f to 0.75f
             )
             for ((sx, sy) in seaSeeds) {
                 floodFill(sx, sy, seaColor, alpha = 0.72f, kind = 1)
@@ -247,10 +255,9 @@ class MapView(context: Context, private val s: GameState) : View(context) {
             }
 
             bmp.setPixels(pixels, 0, w, 0, 0, w, h)
-            paintedMap?.recycle()
-            paintedMap = bmp
-        }
-    
+paintedMap?.recycle()
+paintedMap = bmp
+}
 }
 override fun onDraw(canvas: Canvas) {
 super.onDraw(canvas)
@@ -275,17 +282,22 @@ canvas.drawCircle(sx, sy, 5f, paint)
 }
 }
 }
-canvas.drawText("ПОЛЬЩА / ЄС", mapWpx * 0.16f, mapHpx * 0.24f, countryLabelPaint)
+canvas.drawText("ПОЛЬЩА / ЄС (НАТО)", mapWpx * 0.16f, mapHpx * 0.24f, countryLabelPaint)
 canvas.drawText("БІЛОРУСЬ", mapWpx * 0.38f, mapHpx * 0.19f, countryLabelPaint)
-canvas.drawText("РУМУНІЯ / МОЛДОВА", mapWpx * 0.30f, mapHpx * 0.54f, countryLabelPaint)
+canvas.drawText("РУМУНІЯ (НАТО) / МОЛДОВА", mapWpx * 0.29f, mapHpx * 0.54f, countryLabelPaint)
 canvas.drawText("ЧОРНЕ МОРЕ", mapWpx * 0.55f, mapHpx * 0.72f, countryLabelPaint)
-canvas.drawText("ТУРЕЧЧИНА", mapWpx * 0.58f, mapHpx * 0.85f, countryLabelPaint)
+canvas.drawText("ТУРЕЧЧИНА (НАТО)", mapWpx * 0.58f, mapHpx * 0.85f, countryLabelPaint)
 canvas.drawText("КАВКАЗ", mapWpx * 0.85f, mapHpx * 0.73f, countryLabelPaint)
 canvas.drawText("РФ", mapWpx * 0.80f, mapHpx * 0.28f, countryLabelPaint)
-if (scaleFactor >= 1.40f) {
 for (reg in s.regions) {
+val rx = reg.normX * mapWpx
+val ry = reg.normY * mapHpx
+if (reg.airDefenseBatteries > 0 && !reg.isOccupied) {
+canvas.drawText("🛡️x${reg.airDefenseBatteries}", rx, ry - 15f, aaBadgePaint)
+}
+if (scaleFactor >= 1.40f) {
 val shortName = reg.name.replace(" обл.", "").replace(" + Київ", "")
-canvas.drawText(shortName, reg.normX * mapWpx, reg.normY * mapHpx, regionLabelPaint)
+canvas.drawText(shortName, rx, ry, regionLabelPaint)
 }
 }
 canvas.restore()
@@ -293,39 +305,67 @@ s.selectedRegion?.let { reg ->
 drawRegionCard(canvas, reg)
 }
 }
-private fun getActionBtnRect(): RectF {
-val margin = 24f
-val cardH = 315f
-val top = height - cardH - 16f
-return RectF(margin + 26f, top + 225f, width - margin - 26f, top + 292f)
+private fun getBribeBtnRect(): RectF {
+val margin = 20f
+val cardH = 365f
+val top = height - cardH - 14f
+val midX = width / 2f
+return RectF(margin + 20f, top + 215f, midX - 8f, top + 278f)
+}
+private fun getDossierBtnRect(): RectF {
+val margin = 20f
+val cardH = 365f
+val top = height - cardH - 14f
+val midX = width / 2f
+return RectF(midX + 8f, top + 215f, width - margin - 20f, top + 278f)
+}
+private fun getAirDefenseBtnRect(): RectF {
+val margin = 20f
+val cardH = 365f
+val top = height - cardH - 14f
+return RectF(margin + 20f, top + 288f, width - margin - 20f, top + 350f)
 }
 private fun drawRegionCard(canvas: Canvas, reg: RegionInfo) {
-val margin = 24f
-val cardH = 315f
-val rect = RectF(margin, height - cardH - 16f, width - margin, height - 16f)
+val margin = 20f
+val cardH = 365f
+val rect = RectF(margin, height - cardH - 14f, width - margin, height - 14f)
 cardStrokePaint.color = if (reg.isOccupied) Color.parseColor("#EF4444") else Color.parseColor("#3B82F6")
 canvas.drawRoundRect(rect, 22f, 22f, cardBgPaint)
 canvas.drawRoundRect(rect, 22f, 22f, cardStrokePaint)
-val status = if (reg.isOccupied) "🔴 ОКУПОВАНО РФ (доходи втрачено)" else "🔵 ПІД КОНТРОЛЕМ УКРАЇНИ (Лояльність: ${reg.loyalty}%)"
-val x = rect.left + 26f
-var y = rect.top + 44f
+val (_, aaMult) = RegionsRepository.getAirDefenseTechEra(s.year)
+val status = if (reg.isOccupied) "🔴 ОКУПОВАНО РФ"
+else "🔵 УКРАЇНА | Лояльність: ${reg.loyalty}% | ППО: ${reg.airDefenseBatteries} див. (${aaMult}x)"
+val x = rect.left + 22f
+var y = rect.top + 42f
 canvas.drawText("${reg.name}   [✕]", x, y, cardTitlePaint)
-y += 38f
+y += 35f
 cardTextPaint.color = if (reg.isOccupied) Color.parseColor("#FCA5A5") else Color.parseColor("#86EFAC")
 canvas.drawText(status, x, y, cardTextPaint)
-y += 36f
+y += 34f
 cardTextPaint.color = Color.parseColor("#E2E8F0")
-canvas.drawText("Мер: \({reg.mayor}  \vert{}  Нас.: \){reg.populationMln} млн", x, y, cardTextPaint)
-y += 36f
+canvas.drawText("Мер: ${reg.mayor}  |  Нас.: ${reg.populationMln} млн", x, y, cardTextPaint)
+y += 34f
 val inc = if (reg.isOccupied) 0.0 else reg.monthlyIncomeBln
 val exp = if (reg.isOccupied) 0.0 else reg.monthlyExpenseBln
-canvas.drawText("Доходи: +\({String.format("\%.2f", inc)} млрд/міс  \vert{}  Витрати: -\){String.format("%.2f", exp)} млрд/міс", x, y, cardTextPaint)
+canvas.drawText("Бюджет: +${String.format("%.2f", inc)} / -${String.format("%.2f", exp)} млрд/міс", x, y, cardTextPaint)
 if (!reg.isOccupied) {
-val btnRect = getActionBtnRect()
+val bribeRect = getBribeBtnRect()
 val bribeCost = SwampBribes.getDynamicBribeCost(s, 18.0).toInt()
 btnPaint.color = Color.parseColor("#1D4ED8")
-canvas.drawRoundRect(btnRect, 14f, 14f, btnPaint)
-canvas.drawText("🤝 Підкупити мера (${bribeCost} млрд ₽ -> +лояльність)", btnRect.centerX(), btnRect.centerY() + 9f, btnTextPaint)
+canvas.drawRoundRect(bribeRect, 12f, 12f, btnPaint)
+canvas.drawText("🤝 Підкупити (${bribeCost}₽)", bribeRect.centerX(), bribeRect.centerY() + 8f, btnTextPaint)
+val dosRect = getDossierBtnRect()
+btnPaint.color = Color.parseColor("#334155")
+canvas.drawRoundRect(dosRect, 12f, 12f, btnPaint)
+canvas.drawText("📖 Досьє мера", dosRect.centerX(), dosRect.centerY() + 8f, btnTextPaint)
+val aaRect = getAirDefenseBtnRect()
+val stock = WorldRepository.getAvailableAirDefenseStock()
+btnPaint.color = if (s.year >= 2014) Color.parseColor("#0F766E") else Color.parseColor("#475569")
+canvas.drawRoundRect(aaRect, 12f, 12f, btnPaint)
+val aaLabel = if (s.year < 2014) "🔒 ППО в області доступне з 2014 року"
+else if (stock > 0) "🛡️ Розгорнути ППО зі складу (є $stock шт.)"
+else "🛡️ Розгорнути дивізіон ППО ($1.2B ЗВР)"
+canvas.drawText(aaLabel, aaRect.centerX(), aaRect.centerY() + 8f, btnTextPaint)
 }
 }
 override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -359,13 +399,28 @@ return true
 }
 private fun handleMapTap(touchX: Float, touchY: Float) {
 val currentReg = s.selectedRegion
-if (currentReg != null && touchY >= height - 340f) {
-val btnRect = getActionBtnRect()
-if (!currentReg.isOccupied && btnRect.contains(touchX, touchY)) {
-val res = RegionsRepository.bribeMayor(s, currentReg)
-Toast.makeText(context, res, Toast.LENGTH_LONG).show()
+if (currentReg != null && touchY >= height - 385f) {
+if (!currentReg.isOccupied) {
+if (getBribeBtnRect().contains(touchX, touchY)) {
+Toast.makeText(context, RegionsRepository.bribeMayor(s, currentReg), Toast.LENGTH_LONG).show()
 invalidate()
 return
+}
+if (getDossierBtnRect().contains(touchX, touchY)) {
+val bio = RegionsRepository.getCurrentMayorBio(currentReg)
+val historyText = currentReg.mayorHistory.joinToString("\n") { "• ${it.first} р.: ${it.second}" }
+AlertDialog.Builder(context)
+.setTitle("Мер: ${currentReg.mayor} (${currentReg.name})")
+.setMessage("ХТО ВІН І ЗА КОГО:\n$bio\n\nІСТОРІЯ МЕРІВ РЕГІОНУ:\n$historyText")
+.setPositiveButton("OK", null)
+.show()
+return
+}
+if (getAirDefenseBtnRect().contains(touchX, touchY)) {
+Toast.makeText(context, RegionsRepository.deployAirDefenseToRegion(s, currentReg), Toast.LENGTH_LONG).show()
+invalidate()
+return
+}
 }
 s.selectedRegion = null
 invalidate()
@@ -376,7 +431,39 @@ val mapHpx = 760f
 val normX = ((touchX - offsetX) / scaleFactor) / mapWpx
 val normY = ((touchY - offsetY) / scaleFactor) / mapHpx
 val tapped = RegionsRepository.findNearestRegion(normX, normY, s.regions, maxRadius = 0.055f)
+if (tapped != null) {
 s.selectedRegion = tapped
 invalidate()
+return
+}
+val foreignTarget = when {
+normX in 0.12f..0.26f && normY in 0.16f..0.34f -> WorldRepository.countries.find { it.id == "poland" }
+normX in 0.25f..0.38f && normY in 0.46f..0.60f -> WorldRepository.countries.find { it.id == "romania" }
+normX in 0.30f..0.46f && normY in 0.10f..0.26f -> WorldRepository.countries.find { it.id == "belarus" }
+normX > 0.72f && normY in 0.20f..0.55f -> WorldRepository.countries.find { it.id == "russia" }
+else -> null
+}
+if (foreignTarget != null && s.isAtWar) {
+AlertDialog.Builder(context)
+.setTitle("⚔️ Наступ на регіон: ${foreignTarget.flag} ${foreignTarget.name}")
+.setMessage(
+if (foreignTarget.isNato)
+"⚠️ УВАГА! ${foreignTarget.name} є членом БЛОКУ НАТО!\nЗахоплення їхньої області активує СТАТТЮ 5 НАТО — усі країни альянсу оголосять війну Україні!"
+else
+"Віддати наказ ЗСУ атакувати прикордонний регіон (${foreignTarget.name})?"
+)
+.setPositiveButton("Атакувати") { _, _ ->
+if (foreignTarget.isNato) {
+WorldRepository.triggerNatoArticle5AgainstUkraine(s, foreignTarget.name)
+} else {
+foreignTarget.relationToUkraine = -100
+s.treasuryBln += 8.0
+s.addLog("⚔️ ЗСУ провели операцію на території ${foreignTarget.name} (+8 млрд трофеїв/ресурсів)!")
+}
+invalidate()
+}
+.setNegativeButton("Скасувати", null)
+.show()
+}
 }
 }
