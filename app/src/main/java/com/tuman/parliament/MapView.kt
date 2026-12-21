@@ -106,7 +106,6 @@ class MapView(context: Context, private val s: GameState) : View(context) {
             val pixels = IntArray(w * h)
             bmp.getPixels(pixels, 0, w, 0, 0, w, h)
 
-            val visited = BooleanArray(w * h)
             val queue = IntArray(w * h)
 
             fun isBorder(pixel: Int): Boolean {
@@ -116,11 +115,26 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 return (r + g + b) < 380
             }
 
-            fun floodFill(startNormX: Float, startNormY: Float, tintColor: Int, alpha: Float = 0.56f) {
+            val borderMask = BooleanArray(w * h)
+            val claimKind = IntArray(w * h)
+            for (i in pixels.indices) {
+                borderMask[i] = isBorder(pixels[i])
+            }
+
+            fun floodFill(
+                startNormX: Float,
+                startNormY: Float,
+                tintColor: Int,
+                alpha: Float = 0.56f,
+                kind: Int,
+                allowedKinds: IntArray = intArrayOf(0)
+            ) {
                 val sx = (startNormX * w).toInt().coerceIn(1, w - 2)
                 val sy = (startNormY * h).toInt().coerceIn(1, h - 2)
                 val startIdx = sy * w + sx
-                if (visited[startIdx] || isBorder(pixels[startIdx])) return
+                if (borderMask[startIdx] || claimKind[startIdx] !in allowedKinds) return
+
+                val visited = BooleanArray(w * h)
 
                 val tr = (tintColor shr 16) and 0xFF
                 val tg = (tintColor shr 8) and 0xFF
@@ -142,24 +156,37 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                     val ng = (og * (1f - alpha) + tg * alpha).toInt()
                     val nb = (ob * (1f - alpha) + tb * alpha).toInt()
                     pixels[curr] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+                    claimKind[curr] = kind
 
                     val cx = curr % w
                     val cy = curr / w
                     if (cx > 0) {
                         val n = curr - 1
-                        if (!visited[n] && !isBorder(pixels[n])) { visited[n] = true; queue[tail++] = n }
+                        if (!visited[n] && !borderMask[n] && claimKind[n] in allowedKinds) {
+                            visited[n] = true
+                            queue[tail++] = n
+                        }
                     }
                     if (cx < w - 1) {
                         val n = curr + 1
-                        if (!visited[n] && !isBorder(pixels[n])) { visited[n] = true; queue[tail++] = n }
+                        if (!visited[n] && !borderMask[n] && claimKind[n] in allowedKinds) {
+                            visited[n] = true
+                            queue[tail++] = n
+                        }
                     }
                     if (cy > 0) {
                         val n = curr - w
-                        if (!visited[n] && !isBorder(pixels[n])) { visited[n] = true; queue[tail++] = n }
+                        if (!visited[n] && !borderMask[n] && claimKind[n] in allowedKinds) {
+                            visited[n] = true
+                            queue[tail++] = n
+                        }
                     }
                     if (cy < h - 1) {
                         val n = curr + w
-                        if (!visited[n] && !isBorder(pixels[n])) { visited[n] = true; queue[tail++] = n }
+                        if (!visited[n] && !borderMask[n] && claimKind[n] in allowedKinds) {
+                            visited[n] = true
+                            queue[tail++] = n
+                        }
                     }
                 }
             }
@@ -172,7 +199,9 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 0.16f to 0.08f, 0.12f to 0.72f, 0.34f to 0.88f,   // Балтийское, Адриатическое, Эгейское
                 0.96f to 0.75f                                    // Каспийское море
             )
-            for ((sx, sy) in seaSeeds) floodFill(sx, sy, seaColor, alpha = 0.72f)
+            for ((sx, sy) in seaSeeds) {
+                floodFill(sx, sy, seaColor, alpha = 0.72f, kind = 1)
+            }
 
             // 2. Все 25 регионов Украины (включая дополнительные полигоны внутри областей)
             for (reg in s.regions) {
@@ -181,9 +210,23 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                     reg.isOccupied -> Color.parseColor("#DC2626")
                     else -> Color.parseColor("#2563EB")
                 }
-                floodFill(reg.normX, reg.normY, color, alpha = 0.58f)
+                floodFill(
+                    reg.normX,
+                    reg.normY,
+                    color,
+                    alpha = 0.58f,
+                    kind = 2,
+                    allowedKinds = intArrayOf(0, 1)
+                )
                 for ((ex, ey) in reg.extraSeeds) {
-                    floodFill(ex, ey, color, alpha = 0.58f)
+                    floodFill(
+                        ex,
+                        ey,
+                        color,
+                        alpha = 0.58f,
+                        kind = 2,
+                        allowedKinds = intArrayOf(0, 1)
+                    )
                 }
             }
 
@@ -197,7 +240,7 @@ class MapView(context: Context, private val s: GameState) : View(context) {
             for (y in 2 until h - 2 step 4) {
                 for (x in 2 until w - 2 step 4) {
                     val idx = y * w + x
-                    if (visited[idx] || isBorder(pixels[idx])) continue
+                    if (claimKind[idx] != 0 || borderMask[idx]) continue
                     val nx = x.toFloat() / w
                     val ny = y.toFloat() / h
 
@@ -208,7 +251,7 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                         nx < 0.48f -> euColor
                         else -> ruColor
                     }
-                    floodFill(nx, ny, neighborColor, alpha = 0.50f)
+                    floodFill(nx, ny, neighborColor, alpha = 0.50f, kind = 3)
                 }
             }
 
