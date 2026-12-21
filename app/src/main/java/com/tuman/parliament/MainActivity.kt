@@ -190,7 +190,7 @@ class MainActivity : AppCompatActivity() {
     private fun showTargetTypeDialog(ch: MediaChannel) {
         val options = arrayOf(
             "🏛 Атакувати / підтримати кандидата в Президенти",
-            "🏙 Атакувати / підтримати мера або кандидата в мери області"
+            "🏙 Атакувати / підтримати мера області"
         )
         AlertDialog.Builder(this)
             .setTitle("Канал: ${ch.name}")
@@ -205,45 +205,38 @@ class MainActivity : AppCompatActivity() {
                         }
                         .show()
                 } else {
-                    val regLabels = state.regions.map { "${it.name} (мер: ${it.mayor})" }.toTypedArray()
+                    val regLabels = state.regions.map { "${it.name} — мер ${it.mayor} (лояльність ${it.loyalty}%)" }.toTypedArray()
                     AlertDialog.Builder(this)
-                        .setTitle("Оберіть область")
+                        .setTitle("Оберіть мера області")
                         .setItems(regLabels) { _, rIdx ->
-                            val reg = state.regions[rIdx]
-                            val pool = MayorCandidatesEngine.ensurePoolForRegion(reg, state).sortedByDescending { it.rating }
-                            val mLabels = pool.map { "${it.name} [${it.archetype.title}] — ${String.format("%.1f", it.rating)}%" }.toTypedArray()
-                            AlertDialog.Builder(this)
-                                .setTitle("Оберіть мера або кандидата (${reg.name})")
-                                .setItems(mLabels) { _, mIdx ->
-                                    showNarrativeDialogForMayor(ch, reg, pool[mIdx])
-                                }
-                                .show()
+                            showNarrativeDialogForMayor(ch, state.regions[rIdx])
                         }
-.show()
-}
-}
-.show()
-}
-private fun showNarrativeDialogForPres(ch: MediaChannel, target: Candidate) {
-val narratives = PropagandaNarrative.values()
-val labels = narratives.map { it.title }.toTypedArray()
-AlertDialog.Builder(this)
-.setTitle("Що запустити в ефір проти/за ${target.name.substringBefore(" / ")}?")
-.setItems(labels) { _, nIdx ->
-val res = MediaPropagandaEngine.launchPlayerCampaignOnPresCandidate(state, ch, target, narratives[nIdx])
-Toast.makeText(this, res, Toast.LENGTH_LONG).show()
-updateStatusBar()
+                        .show()
+                }
+            }
+            .show()
+    }
+
+    private fun showNarrativeDialogForPres(ch: MediaChannel, target: Candidate) {
+        val narratives = PropagandaNarrative.values()
+        val labels = narratives.map { it.title }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Що запустити в ефір проти/за ${target.name.substringBefore(" / ")}?")
+            .setItems(labels) { _, nIdx ->
+                val res = MediaPropagandaEngine.launchPlayerCampaignOnPresCandidate(state, ch, target, narratives[nIdx])
+                Toast.makeText(this, res, Toast.LENGTH_LONG).show()
+                updateStatusBar()
 switchTab(currentTab)
 }
 .show()
 }
-private fun showNarrativeDialogForMayor(ch: MediaChannel, reg: RegionInfo, target: MayorCandidate) {
+private fun showNarrativeDialogForMayor(ch: MediaChannel, reg: RegionInfo) {
 val narratives = PropagandaNarrative.values()
 val labels = narratives.map { it.title }.toTypedArray()
 AlertDialog.Builder(this)
-.setTitle("Заява по ${target.name} (${reg.name})")
+.setTitle("Заява по меру ${reg.mayor} (${reg.name})")
 .setItems(labels) { _, nIdx ->
-val res = MediaPropagandaEngine.launchPlayerCampaignOnMayor(state, ch, reg, target, narratives[nIdx])
+val res = MediaPropagandaEngine.launchPlayerCampaignOnRegionMayor(state, ch, reg, narratives[nIdx])
 Toast.makeText(this, res, Toast.LENGTH_LONG).show()
 updateStatusBar()
 mapView.invalidate()
