@@ -19,7 +19,7 @@ data class Candidate(
 
 data class BudgetItem(
     val id: Int,
-    val name: String,
+    var name: String,
     val category: Int, // 0=Силовой, 1=Антикоррупция/СБУ, 2=Пропаганда, 3=Социалка, 4=Инфраструктура
     var allocation: Float = 100f
 )

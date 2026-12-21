@@ -241,8 +241,8 @@ else -> null
 }
 }
 // 2. Генератор 200+ уникальных процедурных событий (220 уникальных комбинаций)
-fun buildAllProceduralEvents(): List {
-val list = mutableListOf()
+fun buildAllProceduralEvents(): List<GameEvent> {
+val list = mutableListOf<GameEvent>()
 var idx = 1
 // Блок А: 40 событий по экономике, налогам, банкам и тарифам
 val econSubjects = listOf(

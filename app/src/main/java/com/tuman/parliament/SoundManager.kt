@@ -44,6 +44,14 @@ object SoundManager {
         playNextTrack(ctx.applicationContext)
     }
 
+    fun playEventTheme(theme: String) {
+        val warTheme = theme.lowercase().contains("war") ||
+                theme.lowercase().contains("front") ||
+                theme.lowercase().contains("missile") ||
+                theme.lowercase().contains("battle")
+        isWarMode = warTheme
+    }
+
     private fun pickNextIndex(isWar: Boolean): Int {
         val last = if (isWar) lastWarTrack else lastPeaceTrack
         var next = Random.nextInt(1, 6) // От 1 до 5
