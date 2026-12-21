@@ -27,8 +27,11 @@ object WarAndWeather {
             CrisesAndSwamp.reset()
             EndgameAndStats.reset()
             DemographicsAndLife.reset()
+            EconomyEngine.resetConstructions()
         }
 
+        EconomyEngine.updateTechEras(s)
+        EconomyEngine.tickConstructions(s)
         PartiesRepository.tickPartyDynamics(s)
         OligarchsRepository.tickOligarchs(s)
         CrisesAndSwamp.tickCrises(s)
@@ -187,7 +190,12 @@ object WarAndWeather {
     }
 
     private fun simulateFrontline(s: GameState, defenseAvg: Float, sabotageCount: Int) {
-        val uavBonus = s.industries[0].count * 0.08f
+        val uavPowerPerFactory = when {
+            s.year < 2014 -> 0.04f
+            s.year < 2022 -> 0.09f
+            else -> 0.15f
+        }
+        val uavBonus = s.industries[0].count * uavPowerPerFactory
         val milBonus = s.industries[1].count * 0.08f
         val playerPower = (defenseAvg / 100f + uavBonus + milBonus) * s.currentPresident.frontMod *
                 (1f - s.corruption / 160f) * (1f - min(0.6f, sabotageCount * 0.05f))
@@ -203,10 +211,10 @@ object WarAndWeather {
                 val neighbor = s.ownerGrid[nIdx]
                 if (owner == 1.toByte() && neighbor == 2.toByte() && Random.nextFloat() * (playerPower + enemyPower) < playerPower * 0.55f) {
                     s.ownerGrid[nIdx] = 1
-                } else if (owner == 2.toByte() && neighbor == 1.toByte() && Random.nextFloat() * (playerPower + enemyPower) < enemyPower * 0.52f) {
-                    s.ownerGrid[nIdx] = 2
-                }
-            }
-        }
-    }
+} else if (owner == 2.toByte() && neighbor == 1.toByte() && Random.nextFloat() * (playerPower + enemyPower) < enemyPower * 0.52f) {
+s.ownerGrid[nIdx] = 2
+}
+}
+}
+}
 }
