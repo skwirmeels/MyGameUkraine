@@ -132,7 +132,7 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 val r = (pixel shr 16) and 0xFF
                 val g = (pixel shr 8) and 0xFF
                 val b = pixel and 0xFF
-                return (r + g + b) < 340
+                return (r + g + b) < 380
             }
 
             for (i in pixels.indices) {
