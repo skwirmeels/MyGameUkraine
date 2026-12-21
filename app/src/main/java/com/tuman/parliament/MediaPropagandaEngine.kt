@@ -154,7 +154,7 @@ object MediaPropagandaEngine {
                 s.addLog(lastStatementLog)
             }
         } else {
-            val party = PartiesRepository.parties.filter { it.seats > 0 }.randomOrNull() ?: return
+            val party = PartiesRepository.getAvailableParties(s.year).filter { it.seats > 0 }.randomOrNull() ?: return
             val deputyTrust = (party.seats / 120f).coerceIn(0.3f, 1.6f)
             val target = s.candidates.filter { it.popularity > 2f }.randomOrNull() ?: return
             val targetName = target.name.substringBefore(" / ")
@@ -192,7 +192,7 @@ object MediaPropagandaEngine {
         }
         val mayorsTrustOk = avgMayorLoyalty >= 72
 
-        val loyalSeats = PartiesRepository.parties.sumOf { party ->
+        val loyalSeats = PartiesRepository.getAvailableParties(s.year).sumOf { party ->
             val aligned = party.id == "sluga" || party.id == "pr" || party.id == "opzzh" ||
                 party.id == "es" || party.id == "batkivshchyna"
             if (aligned) party.seats else party.seats / 3
