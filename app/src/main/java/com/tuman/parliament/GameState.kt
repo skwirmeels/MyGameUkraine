@@ -9,12 +9,14 @@ class GameState {
 
     val regions = RegionsRepository.createRegions()
     var selectedRegion: RegionInfo? = null
+    var selectedIndustryRegionId = 19
 
     var day = 1
     var month = 1
     var year = 2000
     var daysUntilPresElection = 365 * 5
     var daysUntilRadaElection = 365 * 5
+    var daysUntilExchangeUpdate = 7
     var isAtWar = false
     var speed = 1
 
@@ -69,6 +71,7 @@ class GameState {
         day = 1; month = 1; year = 2000
         daysUntilPresElection = 365 * 5
         daysUntilRadaElection = 365 * 5
+        daysUntilExchangeUpdate = 7
         isAtWar = false; speed = 1
         isInRada = true; isImprisoned = false; prisonDaysLeft = 0
         playerProfession = 0; personalShadowMoney = 10.0
@@ -95,6 +98,8 @@ class GameState {
         regions.clear()
         regions.addAll(RegionsRepository.createRegions())
         selectedRegion = null
+        selectedIndustryRegionId = 19
+        EnergyAndHousingEngine.reset()
 
         initMap1991()
         init50BudgetItems()

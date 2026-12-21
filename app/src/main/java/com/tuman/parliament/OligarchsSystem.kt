@@ -111,7 +111,13 @@ object OligarchsRepository {
         val vaksPower = s.budgetItems[12].allocation
 
         clans.filter { !it.isJailed }.forEach { clan ->
-            clan.wealthBln += 0.6 + (s.corruption / 60.0)
+            val housingProjects = if (clan.id == "kolomoisky") {
+                s.regions.filterNot { it.isOccupied }.sumOf { it.housingProjects }
+            } else 0
+            val housingMarketAdjustment = if (clan.id == "kolomoisky") {
+                housingProjects * (EnergyAndHousingEngine.housingPriceIndex - 100.0) * 0.015
+            } else 0.0
+            clan.wealthBln = max(0.0, clan.wealthBln + 0.6 + (s.corruption / 60.0) + housingMarketAdjustment)
             if (clan.loyaltyToPlayer >= 60 && Random.nextFloat() < 0.10f) {
                 val sponsorRub = SwampBribes.getDynamicBribeCost(s, 18.0)
                 CrisesAndSwamp.swampRubles += sponsorRub

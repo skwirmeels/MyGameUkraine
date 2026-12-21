@@ -10,7 +10,7 @@ object SwampBribes {
     fun getDynamicBribeCost(s: GameState, baseCost: Double): Double {
         val nabuPower = s.budgetItems[10].allocation
         val vaksPower = s.budgetItems[12].allocation
-        val antiCorrMult = (1.0 + ((nabuPower + vaksPower - 200f) / 150f)).coerceIn(0.65f, 2.8f)
+        val antiCorrMult = (1.0 + ((nabuPower + vaksPower - 200f) / 150f).toDouble()).coerceIn(0.65, 2.8)
         val yearMult = (1.0 + (s.year - 2000).coerceAtLeast(0) * 0.045)
         val corruptionMult = (0.75 + (s.corruption / 100.0) * 0.65)
         return (baseCost * antiCorrMult * yearMult * corruptionMult).roundToInt().toDouble().coerceAtLeast(5.0)

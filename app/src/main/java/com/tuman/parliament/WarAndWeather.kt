@@ -24,6 +24,7 @@ object WarAndWeather {
 
         EconomyEngine.updateTechEras(s)
         EconomyEngine.tickConstructions(s)
+        EnergyAndHousingEngine.tickConstructions(s)
         LegislativePipeline.tickLegislation(s)
         EventsRepository.tickEvents(s)
         PoliticsEngine.tickPopulismHangover(s)
@@ -147,6 +148,11 @@ object WarAndWeather {
         }
 
         s.corruption = (s.corruption + 0.035f * s.currentPresident.corruptionMod - (nabuAvg - 100f) * 0.002f).coerceIn(5f, 95f)
+        s.daysUntilExchangeUpdate--
+        if (s.daysUntilExchangeUpdate <= 0) {
+            EconomyEngine.updateExchangeRates(s)
+            s.daysUntilExchangeUpdate = 7
+        }
         s.propagandaPower = (propAvg * 0.55f).coerceIn(5f, 100f)
         val hatredDelta = (s.corruption - 42f) * 0.004f - (s.propagandaPower - 45f) * 0.004f - (socAvg - 100f) * 0.002f +
                 (if (s.inflationRate > 25f) 0.04f else 0f) + (if (s.isAtWar) 0.04f else -0.02f)

@@ -76,6 +76,7 @@ object DiplomacyAndSave {
         prefs.putInt("day", s.day); prefs.putInt("month", s.month); prefs.putInt("year", s.year)
         prefs.putInt("presTimer", s.daysUntilPresElection)
         prefs.putInt("radaTimer", s.daysUntilRadaElection)
+        prefs.putInt("exchangeTimer", s.daysUntilExchangeUpdate)
         prefs.putBoolean("isAtWar", s.isAtWar)
         prefs.putBoolean("isInRada", s.isInRada)
         prefs.putBoolean("isImprisoned", s.isImprisoned)
@@ -100,6 +101,14 @@ object DiplomacyAndSave {
         prefs.putFloat("debt", totalDebtBln.toFloat())
         prefs.putBoolean("imfCond", imfConditionActive)
         prefs.putString("presId", s.currentPresident.id)
+        prefs.putFloat("crudeOilStock", EnergyAndHousingEngine.crudeOilStockMlnBarrels.toFloat())
+        prefs.putFloat("gasolineStock", EnergyAndHousingEngine.gasolineStockMlnBarrels.toFloat())
+        prefs.putFloat("dieselStock", EnergyAndHousingEngine.dieselStockMlnBarrels.toFloat())
+        prefs.putFloat("gasStock", EnergyAndHousingEngine.gasStockBcm.toFloat())
+        prefs.putFloat("housingPrice", EnergyAndHousingEngine.housingPriceIndex.toFloat())
+        prefs.putBoolean("refineCrude", EnergyAndHousingEngine.refineCrudeOil)
+        prefs.putString("energyRegions", EnergyAndHousingEngine.serializeRegions(s))
+        prefs.putString("energyConstructions", EnergyAndHousingEngine.serializeConstructions())
 
         // Сохраняем 50 статей бюджета, 8 предприятий, кандидатов, партии и олигархов
         prefs.putString("budgets", s.budgetItems.joinToString(",") { it.allocation.toString() })
@@ -129,6 +138,7 @@ object DiplomacyAndSave {
         s.day = prefs.getInt("day", 1); s.month = prefs.getInt("month", 1); s.year = prefs.getInt("year", 2000)
         s.daysUntilPresElection = prefs.getInt("presTimer", 365 * 5)
         s.daysUntilRadaElection = prefs.getInt("radaTimer", 365 * 5)
+        s.daysUntilExchangeUpdate = prefs.getInt("exchangeTimer", 7).coerceIn(1, 7)
         s.isAtWar = prefs.getBoolean("isAtWar", false)
         s.isInRada = prefs.getBoolean("isInRada", true)
         s.isImprisoned = prefs.getBoolean("isImprisoned", false)
@@ -152,6 +162,17 @@ object DiplomacyAndSave {
         s.event2022Triggered = prefs.getBoolean("ev2022", false)
         totalDebtBln = prefs.getFloat("debt", 0f).toDouble()
         imfConditionActive = prefs.getBoolean("imfCond", false)
+        EnergyAndHousingEngine.restoreMarketState(
+            s,
+            prefs.getFloat("crudeOilStock", 0f).toDouble(),
+            prefs.getFloat("gasolineStock", 0f).toDouble(),
+            prefs.getFloat("dieselStock", 0f).toDouble(),
+            prefs.getFloat("gasStock", 0f).toDouble(),
+            prefs.getFloat("housingPrice", 100f).toDouble(),
+            prefs.getBoolean("refineCrude", true),
+            prefs.getString("energyRegions", null),
+            prefs.getString("energyConstructions", null)
+        )
 
         val pid = prefs.getString("presId", "kuchma") ?: "kuchma"
         s.currentPresident = s.candidates.find { it.id == pid } ?: s.currentPresident

@@ -69,6 +69,121 @@ object UiTabs {
         val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 16, 20, 20) }
         val btcHeader = if (s.year >= 2009) "\nКурс Bitcoin (для криптоферм): $${s.btcPriceUsd.toInt()}"
                         else "\nТехнології епохи (${s.year} р.): Bitcoin з'явиться у 2009, БПЛА — у 2014"
+        val energy = EnergyAndHousingEngine
+
+        list.addView(TextView(ctx).apply {
+            text = "🛢️ НАФТА, ГАЗ І ЖИТЛО\n" +
+                    "Сира нафта: ${String.format("%.2f", energy.crudeOilStockMlnBarrels)} млн бар. | " +
+                    "Бензин: ${String.format("%.2f", energy.gasolineStockMlnBarrels)} | " +
+                    "Дизель: ${String.format("%.2f", energy.dieselStockMlnBarrels)} млн бар.\n" +
+                    "Газ у сховищах: ${String.format("%.2f", energy.gasStockBcm)} млрд м³ | " +
+                    "Імпорт пального: ${String.format("%.1f", energy.lastFuelImportCostBlnUah)} млрд грн, " +
+                    "газу: ${String.format("%.1f", energy.lastGasImportCostBlnUah)} млрд грн/міс.\n" +
+                    "Видобуток: ${String.format("%.2f", energy.lastOilProductionMlnBarrels)} млн бар. нафти, " +
+                    "${String.format("%.2f", energy.lastGasProductionBcm)} млрд м³ газу/міс.\n" +
+                    "Житло: дефіцит ${String.format("%.2f", energy.housingShortageMln)} млн квартир | " +
+                    "Індекс ціни: ${energy.housingPriceIndex.toInt()}%"
+            setTextColor(Color.parseColor("#FDE68A")); textSize = 12f; setPadding(0, 0, 0, 12)
+        })
+
+        val refineryCount = s.regions.filterNot { it.isOccupied }.sumOf { it.refineryCount }
+        list.addView(Button(ctx).apply {
+            text = when {
+                refineryCount == 0 -> "🛢️ НПЗ немає: сира нафта експортується дешево"
+                energy.refineCrudeOil -> "🛢️ Нафта: переробляти на власних НПЗ"
+                else -> "🛢️ Нафта: експортувати сирою"
+            }
+            isEnabled = refineryCount > 0
+            setOnClickListener {
+                energy.refineCrudeOil = !energy.refineCrudeOil
+                onRefreshTab()
+            }
+        })
+
+        list.addView(TextView(ctx).apply {
+            text = "Регіон для будівництва:"
+            setTextColor(Color.WHITE); textSize = 13f; setPadding(0, 10, 0, 4)
+        })
+        val selectedRegionIndex = s.regions.indexOfFirst { it.id == s.selectedIndustryRegionId }.coerceAtLeast(0)
+        val energyButtons = mutableListOf<Pair<Button, (RegionInfo) -> Boolean>>()
+        var regionInfoText: TextView? = null
+        fun refreshResourceRegion(region: RegionInfo) {
+            regionInfoText?.text = "У вибраному регіоні: нафтових свердловин ${region.oilWells}, газових ${region.gasWells}, " +
+                    "морських платформ ${region.offshoreOilPlatforms + region.offshoreGasPlatforms}, " +
+                    "НПЗ ${region.refineryCount}; житловий фонд ${String.format("%.2f", region.housingUnitsMln)} млн квартир."
+            energyButtons.forEach { (button, condition) -> button.isEnabled = condition(region) }
+        }
+        list.addView(Spinner(ctx).apply {
+            adapter = ArrayAdapter(
+                ctx,
+                android.R.layout.simple_spinner_dropdown_item,
+                s.regions.map { region ->
+                    val oil = region.oilReservesMlnBarrels + region.offshoreOilReservesMlnBarrels
+                    val gas = region.gasReservesBcm + region.offshoreGasReservesBcm
+                    "${region.name} | нафта ${oil.toInt()} млн бар., газ ${gas.toInt()} млрд м³"
+                }
+            )
+            setSelection(selectedRegionIndex, false)
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    s.selectedIndustryRegionId = s.regions[position].id
+                    refreshResourceRegion(s.regions[position])
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        })
+
+        fun addEnergyProjectButton(label: String, type: EnergyProjectType, enabled: (RegionInfo) -> Boolean = { true }) {
+            val button = Button(ctx).apply {
+                text = label
+                isEnabled = enabled(s.regions[selectedRegionIndex])
+                setOnClickListener {
+                    val region = s.regions.firstOrNull { it.id == s.selectedIndustryRegionId } ?: s.regions[selectedRegionIndex]
+                    Toast.makeText(ctx, EnergyAndHousingEngine.build(s, region, type), Toast.LENGTH_LONG).show()
+                    onUpdate(); onRefreshTab()
+                }
+            }
+            energyButtons.add(button to enabled)
+            list.addView(button)
+        }
+
+        addEnergyProjectButton("🛢️ Нафтова свердловина — 5 млрд грн, 120 днів", EnergyProjectType.OIL_WELL) {
+            it.oilReservesMlnBarrels > 0.0
+        }
+        addEnergyProjectButton("🔥 Газова свердловина — 6 млрд грн, 120 днів", EnergyProjectType.GAS_WELL) {
+            it.gasReservesBcm > 0.0
+        }
+        addEnergyProjectButton("🌊 Морська нафтова платформа — 18 млрд грн, 240 днів", EnergyProjectType.OFFSHORE_OIL_PLATFORM) {
+            it.offshoreOilReservesMlnBarrels > 0.0
+        }
+        addEnergyProjectButton("🌊 Морська газова платформа — 20 млрд грн, 240 днів", EnergyProjectType.OFFSHORE_GAS_PLATFORM) {
+            it.offshoreGasReservesBcm > 0.0
+        }
+        addEnergyProjectButton("🏭 Нафтопереробний завод — 85 млрд грн, 300 днів", EnergyProjectType.REFINERY)
+        addEnergyProjectButton("🏘️ Житловий комплекс — $4 млрд «Привату», 180 днів", EnergyProjectType.HOUSING)
+        val regionInfoView = TextView(ctx).apply {
+            setTextColor(Color.parseColor("#CBD5E1")); textSize = 12f; setPadding(0, 6, 0, 12)
+        }
+        regionInfoText = regionInfoView
+        list.addView(regionInfoView)
+        refreshResourceRegion(s.regions[selectedRegionIndex])
+        if (energy.constructions.isNotEmpty()) {
+            list.addView(TextView(ctx).apply {
+                text = "\n🏗 БУДІВНИЦТВО:\n" + energy.constructions.joinToString("\n") { order ->
+                    val regionName = s.regions.firstOrNull { it.id == order.regionId }?.name ?: "Регіон ${order.regionId}"
+                    val projectName = when (order.type) {
+                        EnergyProjectType.OIL_WELL -> "Нафтова свердловина"
+                        EnergyProjectType.GAS_WELL -> "Газова свердловина"
+                        EnergyProjectType.OFFSHORE_OIL_PLATFORM -> "Морська нафтовидобувна платформа"
+                        EnergyProjectType.OFFSHORE_GAS_PLATFORM -> "Морська газовидобувна платформа"
+                        EnergyProjectType.REFINERY -> "НПЗ"
+                        EnergyProjectType.HOUSING -> "Житловий комплекс"
+                    }
+                    "$projectName — $regionName, залишилось ${order.daysLeft} дн."
+                }
+                setTextColor(Color.parseColor("#93C5FD")); textSize = 12f; setPadding(0, 0, 0, 10)
+            })
+        }
 
         list.addView(TextView(ctx).apply {
             text = "Експорт: $${String.format("%.2f", s.exportBln)}B/міс | Доходи: ${String.format("%.1f", s.monthlyIncome)} млрд | Витрати: ${String.format("%.1f", s.monthlyExpenses)} млрд$btcHeader"

@@ -23,7 +23,9 @@ object DemographicsAndLife {
 
         // 2. Стоимость жизни и рацион граждан ("Пустой хлеб без белков" против "Лобстеров за рубли")
         val socBudget = s.budgetItems[32].allocation // Пенсии и соцвыплаты
-        val purchasingPower = socBudget - s.inflationRate * 1.4f
+        val housingCostPressure = ((EnergyAndHousingEngine.housingPriceIndex - 100.0) * 0.15)
+            .coerceIn(-12.0, 12.0).toFloat()
+        val purchasingPower = socBudget - s.inflationRate * 1.4f - housingCostPressure
 
         dietStatus = when {
             purchasingPower < 35f -> "Пустий хліб без білків і вітамінів (виснаження!)"

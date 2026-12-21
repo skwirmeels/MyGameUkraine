@@ -129,13 +129,13 @@ class MainActivity : AppCompatActivity() {
         refreshNavLabels()
         updateStatusBar()
         switchTab(0)
-        SoundManager.start()
+        SoundManager.start(this)
         handler.post(gameLoop)
     }
 
     override fun onResume() {
         super.onResume()
-        SoundManager.start()
+        SoundManager.start(this)
     }
 
     override fun onPause() {

@@ -21,7 +21,18 @@ data class RegionInfo(
     var isOccupied: Boolean = false,
     var isMayorArrested: Boolean = false,
     var totalCells: Int = 0,
-    var occupiedCells: Int = 0
+    var occupiedCells: Int = 0,
+    var oilReservesMlnBarrels: Double = 0.0,
+    var gasReservesBcm: Double = 0.0,
+    var offshoreOilReservesMlnBarrels: Double = 0.0,
+    var offshoreGasReservesBcm: Double = 0.0,
+    var oilWells: Int = 0,
+    var gasWells: Int = 0,
+    var offshoreOilPlatforms: Int = 0,
+    var offshoreGasPlatforms: Int = 0,
+    var refineryCount: Int = 0,
+    var housingUnitsMln: Double = 0.0,
+    var housingProjects: Int = 0
 )
 
 object RegionsRepository {
@@ -241,7 +252,45 @@ Triple(2010, "Віктор Агєєв", "Висуванець «регіонал
 Triple(2014, "Представництво Президента в АРК", "Конституційний орган України після гібридної загрози в Криму.")
 ), 1.95, 0.72, 0.68, 0.608f, 0.655f,
 extraSeeds = listOf(0.585f to 0.648f, 0.642f to 0.648f, 0.598f to 0.625f, 0.605f to 0.675f))
-)
+).apply {
+    forEach { region ->
+        region.housingUnitsMln = region.populationMln / 2.5 * 0.94
+        when (region.id) {
+            13, 18, 19, 20, 24 -> {
+                region.oilReservesMlnBarrels = when (region.id) {
+                    19, 20 -> 45.0
+                    18 -> 32.0
+                    13 -> 24.0
+                    else -> 18.0
+                }
+                region.gasReservesBcm = when (region.id) {
+                    20, 19 -> 180.0
+                    18 -> 120.0
+                    13 -> 90.0
+                    else -> 60.0
+                }
+            }
+            2, 7, 14, 15, 16 -> {
+                region.oilReservesMlnBarrels = if (region.id == 15 || region.id == 7) 12.0 else 6.0
+                region.gasReservesBcm = if (region.id == 15 || region.id == 7) 65.0 else 35.0
+            }
+        }
+        when (region.id) {
+            21 -> {
+                region.offshoreOilReservesMlnBarrels = 28.0
+                region.offshoreGasReservesBcm = 110.0
+            }
+            22, 23 -> {
+                region.offshoreOilReservesMlnBarrels = 18.0
+                region.offshoreGasReservesBcm = 75.0
+            }
+            25 -> {
+                region.offshoreOilReservesMlnBarrels = 42.0
+                region.offshoreGasReservesBcm = 150.0
+            }
+        }
+    }
+}
 fun updateMayorsForYear(s: GameState) {
 for (reg in s.regions) {
 if (reg.isMayorArrested) continue
@@ -292,7 +341,7 @@ s.addLog(msg)
 msg
 }
 }
-fun findNearestRegion(normX: Float, normY: Float, regions: List, maxRadius: Float = 0.055f): RegionInfo? {
+fun findNearestRegion(normX: Float, normY: Float, regions: List<RegionInfo>, maxRadius: Float = 0.055f): RegionInfo? {
 var best: RegionInfo? = null
 var bestDist = maxRadius
 for (r in regions) {

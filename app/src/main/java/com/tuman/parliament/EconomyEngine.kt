@@ -2,6 +2,7 @@ package com.tuman.parliament
 
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.random.Random
 
 data class ConstructionOrder(
@@ -120,7 +121,18 @@ object EconomyEngine {
         return msg
     }
 
+    fun updateExchangeRates(s: GameState) {
+        val monthlyFxPressure = if (s.fxReservesBln < 10.0) 1.03 else 1.005
+        val monthlyCorruptionDrag = 1.0 + s.corruption / 4000.0
+        val monthlyInflationDrag = 1.0 + s.inflationRate / 1800.0
+        val weeklyMultiplier = (monthlyFxPressure * monthlyCorruptionDrag * monthlyInflationDrag)
+            .pow(7.0 / 30.0).toFloat()
+        s.usdRate = (s.usdRate * weeklyMultiplier).coerceIn(2.0f, 500.0f)
+        s.eurRate = s.usdRate * 1.08f
+    }
+
     fun processMonthly(s: GameState) {
+        val energyReport = EnergyAndHousingEngine.processMonthly(s)
         val uavCount = s.industries[0].count
         val milCount = s.industries[1].count
         val agroIndCount = s.industries[2].count
@@ -154,7 +166,8 @@ object EconomyEngine {
         val regionsExpense = controlledRegions.sumOf { it.monthlyExpenseBln }
 
         s.exportBln = (agroIndCount * 0.45 + chemCount * 0.65 + farmCount * 0.25 +
-                (aesCount + tesCount) * 0.15 + max(0.0, cryptoProfit)) * antiCorruptionIncomeMult
+                (aesCount + tesCount) * 0.15 + max(0.0, cryptoProfit)) * antiCorruptionIncomeMult +
+                energyReport.exportUsdBln
         s.fxReservesBln = (s.fxReservesBln + s.exportBln * 0.25 - (if (s.isAtWar) 0.6 else 0.1)).coerceAtLeast(0.5)
 
         val ecoBudget = s.budgetItems[48].allocation
@@ -167,8 +180,9 @@ object EconomyEngine {
         val socAvg = s.budgetItems.filter { it.category == 3 }.map { it.allocation }.average().toFloat()
         val uavIncomeMult = if (s.year >= 2014) 0.8 else 0.5
         val rawIncome = regionsIncome * 0.45 + (s.populationMln * 0.14) + chemCount * 1.4 + agroIndCount * 0.9 + uavCount * uavIncomeMult + cryptoProfit
-        s.monthlyIncome = rawIncome * antiCorruptionIncomeMult
-        s.monthlyExpenses = regionsExpense * 0.45 + (socAvg / 100.0) * 5.5 + (if (s.isAtWar) 7.5 else 3.0) + cryptoCount * 0.5
+        s.monthlyIncome = rawIncome * antiCorruptionIncomeMult + energyReport.incomeBln
+        s.monthlyExpenses = regionsExpense * 0.45 + (socAvg / 100.0) * 5.5 +
+                (if (s.isAtWar) 7.5 else 3.0) + cryptoCount * 0.5 + energyReport.expensesBln
 
         val balance = s.monthlyIncome - s.monthlyExpenses
         s.treasuryBln += balance
@@ -184,11 +198,6 @@ object EconomyEngine {
             s.inflationRate = max(minInflationFloor, s.inflationRate - 0.35f + corruptionInflationPush)
         }
         s.inflationRate = max(minInflationFloor, s.inflationRate)
-
-        val fxPressure = if (s.fxReservesBln < 10.0) 1.03f else 1.005f
-        val corruptionFxDrag = 1f + (s.corruption / 4000f)
-        s.usdRate = (s.usdRate * fxPressure * corruptionFxDrag * (1f + s.inflationRate / 1800f)).coerceIn(2.0f, 500.0f)
-        s.eurRate = s.usdRate * 1.08f
 
         val maxPop = controlledRegions.sumOf { it.populationMln }.coerceAtLeast(12.0)
         if (s.inflationRate in 18f..45f && s.fxReservesBln > 8.0) {

@@ -292,6 +292,13 @@ canvas.drawText("РФ", mapWpx * 0.80f, mapHpx * 0.28f, countryLabelPaint)
 for (reg in s.regions) {
 val rx = reg.normX * mapWpx
 val ry = reg.normY * mapHpx
+if (reg.oilReservesMlnBarrels > 0.0 || reg.gasReservesBcm > 0.0 ||
+    reg.offshoreOilReservesMlnBarrels > 0.0 || reg.offshoreGasReservesBcm > 0.0) {
+canvas.drawText("⛽", rx, ry - 20f, aaBadgePaint)
+}
+if (reg.refineryCount > 0) {
+canvas.drawText("🏭", rx + 18f, ry - 20f, aaBadgePaint)
+}
 if (reg.airDefenseBatteries > 0 && !reg.isOccupied) {
 canvas.drawText("🛡️x${reg.airDefenseBatteries}", rx, ry - 15f, aaBadgePaint)
 }
@@ -307,27 +314,27 @@ drawRegionCard(canvas, reg)
 }
 private fun getBribeBtnRect(): RectF {
 val margin = 20f
-val cardH = 365f
+val cardH = 420f
 val top = height - cardH - 14f
 val midX = width / 2f
-return RectF(margin + 20f, top + 215f, midX - 8f, top + 278f)
+return RectF(margin + 20f, top + 230f, midX - 8f, top + 284f)
 }
 private fun getDossierBtnRect(): RectF {
 val margin = 20f
-val cardH = 365f
+val cardH = 420f
 val top = height - cardH - 14f
 val midX = width / 2f
-return RectF(midX + 8f, top + 215f, width - margin - 20f, top + 278f)
+return RectF(midX + 8f, top + 230f, width - margin - 20f, top + 284f)
 }
 private fun getAirDefenseBtnRect(): RectF {
 val margin = 20f
-val cardH = 365f
+val cardH = 420f
 val top = height - cardH - 14f
-return RectF(margin + 20f, top + 288f, width - margin - 20f, top + 350f)
+return RectF(margin + 20f, top + 292f, width - margin - 20f, top + 352f)
 }
 private fun drawRegionCard(canvas: Canvas, reg: RegionInfo) {
 val margin = 20f
-val cardH = 365f
+val cardH = 420f
 val rect = RectF(margin, height - cardH - 14f, width - margin, height - 14f)
 cardStrokePaint.color = if (reg.isOccupied) Color.parseColor("#EF4444") else Color.parseColor("#3B82F6")
 canvas.drawRoundRect(rect, 22f, 22f, cardBgPaint)
@@ -348,6 +355,15 @@ y += 34f
 val inc = if (reg.isOccupied) 0.0 else reg.monthlyIncomeBln
 val exp = if (reg.isOccupied) 0.0 else reg.monthlyExpenseBln
 canvas.drawText("Бюджет: +${String.format("%.2f", inc)} / -${String.format("%.2f", exp)} млрд/міс", x, y, cardTextPaint)
+y += 34f
+cardTextPaint.textSize = 20f
+canvas.drawText(
+    "Нафта: ${String.format("%.1f", reg.oilReservesMlnBarrels + reg.offshoreOilReservesMlnBarrels)} млн бар. | " +
+            "Газ: ${String.format("%.0f", reg.gasReservesBcm + reg.offshoreGasReservesBcm)} млрд м³ | " +
+            "Житло: ${String.format("%.2f", reg.housingUnitsMln)} млн квартир",
+    x, y, cardTextPaint
+)
+cardTextPaint.textSize = 25f
 if (!reg.isOccupied) {
 val bribeRect = getBribeBtnRect()
 val bribeCost = SwampBribes.getDynamicBribeCost(s, 18.0).toInt()
@@ -399,7 +415,7 @@ return true
 }
 private fun handleMapTap(touchX: Float, touchY: Float) {
 val currentReg = s.selectedRegion
-if (currentReg != null && touchY >= height - 385f) {
+if (currentReg != null && touchY >= height - 435f) {
 if (!currentReg.isOccupied) {
 if (getBribeBtnRect().contains(touchX, touchY)) {
 Toast.makeText(context, RegionsRepository.bribeMayor(s, currentReg), Toast.LENGTH_LONG).show()

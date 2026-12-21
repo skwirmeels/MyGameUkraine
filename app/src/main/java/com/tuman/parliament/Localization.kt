@@ -10,7 +10,7 @@ object Loc {
     private val dict: Map<String, String> = mapOf(
         "tab_front" to "Карта",
         "tab_econ" to "Бюджет (50)",
-        "tab_ind" to "Заводи/Ферми",
+        "tab_ind" to "Економіка/Ресурси",
         "tab_rada" to "Рада / Роль",
         "tab_elec" to "Вибори (27)",
         "tab_logs" to "Хроніка",
