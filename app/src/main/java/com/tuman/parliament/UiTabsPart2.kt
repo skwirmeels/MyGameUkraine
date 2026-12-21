@@ -148,42 +148,77 @@ object UiTabsPart2 {
             setOnClickListener { showWorldAndNatoDialog(ctx, s, onUpdate, onRefreshTab) }
         })
 
+        // Очередь законов в процессе (Рада -> Подпись Президента -> Вето)
+        if (LegislativePipeline.queue.isNotEmpty()) {
+            list.addView(TextView(ctx).apply {
+                text = "\n📜 ЗАКОНОПРОЄКТИ В ПРОЦЕСІ РОЗГЛЯДУ (${LegislativePipeline.queue.size}):"
+                setTextColor(Color.parseColor("#38BDF8")); textSize = 13.5f; setPadding(0, 8, 0, 4)
+            })
+            LegislativePipeline.queue.toList().forEach { leg ->
+                val card = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundColor(Color.parseColor(if (leg.stage == BillStage.VETOED) "#450A0A" else "#1E293B"))
+                    setPadding(14, 10, 14, 10)
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 4, 0, 4) }
+                }
+                val statusStr = when (leg.stage) {
+                    BillStage.IN_RADA -> "⏳ На голосуванні в Раді (залишилось: ${leg.daysLeft} дн.)"
+                    BillStage.AWAITING_PRESIDENT -> "✍️ Чекає на підпис Президента (залишилось: ${leg.daysLeft} дн.)"
+                    BillStage.VETOED -> "🚫 ВЕТО ПРЕЗИДЕНТА: ${leg.vetoReason}"
+                }
+                card.addView(TextView(ctx).apply {
+                    text = "${leg.title} (${leg.author})\n$statusStr"
+                    setTextColor(Color.WHITE); textSize = 12f
+                })
+                if (leg.stage == BillStage.VETOED && s.isInRada) {
+                    card.addView(Button(ctx).apply {
+                        text = "🔥 Подолати вето Президента (300+ голосів)"
+                        setBackgroundColor(Color.parseColor("#B45309"))
+                        textSize = 10.5f
+                        setOnClickListener {
+                            Toast.makeText(ctx, LegislativePipeline.overrideVeto(s, leg), Toast.LENGTH_LONG).show()
+                            onUpdate(); onRefreshTab()
+                        }
+                    })
+                }
+                list.addView(card)
+            }
+        }
+
         val bill = s.activeExternalBill
         if (s.isInRada && bill != null) {
             val billCard = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#312E81")); setPadding(20, 16, 20, 16)
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 10, 0, 10) }
-            }
-            billCard.addView(TextView(ctx).apply {
-                text = "📜 ЗАКОНОПРОЄКТ ВІД: ${bill.author}\n«${bill.title}»"
-                setTextColor(Color.WHITE); textSize = 15f
-            })
-            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(Button(ctx).apply {
-                text = "✅ ПІДТРИМАТИ"; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener { Toast.makeText(ctx, PoliticsEngine.voteExternalBill(s, true), Toast.LENGTH_SHORT).show(); onUpdate(); onRefreshTab() }
-            })
-            row.addView(Button(ctx).apply {
-                text = "❌ ВІДХИЛИТИ (СКАСУВАТИ)"; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener { Toast.makeText(ctx, PoliticsEngine.voteExternalBill(s, false), Toast.LENGTH_SHORT).show(); onUpdate(); onRefreshTab() }
-            })
-            billCard.addView(row)
-            list.addView(billCard)
-        }
-
-        val costRada = SwampBribes.getDynamicBribeCost(s, SwampBribes.getTargetBaseCost(0)).toInt()
-        val costMedia = SwampBribes.getDynamicBribeCost(s, SwampBribes.getTargetBaseCost(1)).toInt()
-        val costParty = SwampBribes.getDynamicBribeCost(s, SwampBribes.getTargetBaseCost(2)).toInt()
-        val costRaid = SwampBribes.getDynamicBribeCost(s, 28.0).toInt()
-
-        list.addView(TextView(ctx).apply {
-            text = "\n₽ ТІНЬОВІ ПІДКУПИ (Баланс: ${CrisesAndSwamp.swampRubles.toInt()} млрд ₽):"
-            setTextColor(Color.parseColor("#FCA5A5")); textSize = 13f; setPadding(0, 8, 0, 6)
-        })
-        val bribeRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        bribeRow.addView(Button(ctx).apply {
-            text = "Рада (${costRada}₽)"; textSize = 10f
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 10, 0, 10) }
+}
+billCard.addView(TextView(ctx).apply {
+text = "📜 ЗАКОНОПРОЄКТ ВІД: ${bill.author}\n«${bill.title}»"
+setTextColor(Color.WHITE); textSize = 15f
+})
+val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+row.addView(Button(ctx).apply {
+text = "✅ ПІДТРИМАТИ"; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+setOnClickListener { Toast.makeText(ctx, PoliticsEngine.voteExternalBill(s, true), Toast.LENGTH_SHORT).show(); onUpdate(); onRefreshTab() }
+})
+row.addView(Button(ctx).apply {
+text = "❌ ВІДХИЛИТИ (СКАСУВАТИ)"; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+setOnClickListener { Toast.makeText(ctx, PoliticsEngine.voteExternalBill(s, false), Toast.LENGTH_SHORT).show(); onUpdate(); onRefreshTab() }
+})
+billCard.addView(row)
+list.addView(billCard)
+}
+val costRada = SwampBribes.getDynamicBribeCost(s, SwampBribes.getTargetBaseCost(0)).toInt()
+val costMedia = SwampBribes.getDynamicBribeCost(s, SwampBribes.getTargetBaseCost(1)).toInt()
+val costParty = SwampBribes.getDynamicBribeCost(s, SwampBribes.getTargetBaseCost(2)).toInt()
+val costRaid = SwampBribes.getDynamicBribeCost(s, 28.0).toInt()
+list.addView(TextView(ctx).apply {
+text = "\n₽ ТІНЬОВІ ПІДКУПИ (Баланс: ${CrisesAndSwamp.swampRubles.toInt()} млрд ₽):"
+setTextColor(Color.parseColor("#FCA5A5")); textSize = 13f; setPadding(0, 8, 0, 6)
+})
+val bribeRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+bribeRow.addView(Button(ctx).apply {
+text = "Рада (${costRada}₽)"; textSize = 10f
+layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
 setOnClickListener { Toast.makeText(ctx, SwampBribes.attemptBribe(s, 0), Toast.LENGTH_LONG).show(); onUpdate(); onRefreshTab() }
 })
 bribeRow.addView(Button(ctx).apply {
