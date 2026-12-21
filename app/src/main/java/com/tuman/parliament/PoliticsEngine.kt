@@ -62,9 +62,9 @@ object PoliticsEngine {
             4 -> {
                 val awareness = (100f - s.apoliticalRate) / 100f
                 if (s.presidentHatred > 68f && awareness > 0.45f) {
-                    s.presidentHatred = 25f; s.capitulationProgress = 0f; s.isImprisoned = false
-                    s.addLog("МАЙДАН ПЕРЕМІГ! Режим повалено вулицею, призначено вибори!")
-                    electNewPresident(s)
+                    s.presidentHatred = 22f; s.capitulationProgress = 0f; s.isImprisoned = false
+                    s.addLog("МАЙДАН ПЕРЕМІГ! Режим повалено вулицею, владу змінено!")
+                    electNewPresident(s, isRevolution = true)
                     return "МАЙДАН ПЕРЕМІГ! Владу змінено!"
                 } else {
                     if (s.currentPresident.authoritarianism >= 50 && Random.nextFloat() < 0.45f) {
@@ -96,24 +96,101 @@ object PoliticsEngine {
         if (sum > 0f) s.candidates.forEach { it.popularity = (it.popularity / sum) * 100f }
     }
 
-    fun electNewPresident(s: GameState) {
-        val winner = s.candidates.maxByOrNull { it.popularity } ?: return
+    fun isCandidateAvailableInYear(c: Candidate, year: Int): Boolean {
+        val id = c.id.lowercase()
+        val name = c.name.lowercase()
+        return when {
+            id.contains("zelensky") || name.contains("зеленський") -> year >= 2018
+            id.contains("arestovych") || name.contains("арестович") -> year >= 2021
+            id.contains("prytula") || name.contains("притула") -> year >= 2021
+            id.contains("zaluzhny") || name.contains("залужний") -> year >= 2022
+            id.contains("poroshenko") || name.contains("порошенко") -> year >= 2013
+            id.contains("klitschko") || name.contains("кличко") -> year >= 2012
+            id.contains("lyashko") || name.contains("ляшко") -> year >= 2012
+            id.contains("boyko") || name.contains("бойко") -> year >= 2014
+            id.contains("tyahnybok") || name.contains("тягнибок") -> year >= 2010
+            id.contains("yatsenyuk") || name.contains("яценюк") -> year >= 2009
+            id.contains("dobkin") || name.contains("добкін") -> year >= 2014
+            id.contains("medvedchuk") || name.contains("медведчук") -> year >= 2018
+            id.contains("sharij") || name.contains("шарій") -> year >= 2019
+            id.contains("muraev") || name.contains("мураєв") -> year >= 2018
+            id.contains("razumkov") || name.contains("разумков") -> year >= 2019
+            else -> true // Ющенко, Янукович, Тимошенко, Симоненко, Мороз, Вітренко та ін.
+        }
+    }
+
+    fun syncCandidatesForEra(s: GameState) {
+        var changed = false
+        for (c in s.candidates) {
+            if (!isCandidateAvailableInYear(c, s.year)) {
+                if (c.popularity > 0.05f) {
+                    c.popularity = 0f
+                    changed = true
+                }
+            } else if (c.popularity <= 0.1f && c.id != s.currentPresident.id) {
+                // Кандидат только что вышел на политическую арену своего года
+                c.popularity = 6.5f
+                changed = true
+            }
+        }
+        // На первых выборах (до 2005 года) фокус на дуэли Ющенко против Януковича
+        if (s.year <= 2004) {
+            for (c in s.candidates) {
+                val n = c.name.lowercase()
+                if (!n.contains("ющенко") && !n.contains("янукович") &&
+                    !n.contains("тимошенко") && !n.contains("симоненко") &&
+                    !n.contains("мороз") && !n.contains("вітренко")) {
+                    if (c.popularity > 0f) {
+                        c.popularity = 0f
+                        changed = true
+                    }
+                }
+            }
+        }
+        if (changed) normalizePopularity(s)
+    }
+
+    fun electNewPresident(s: GameState, isRevolution: Boolean = false) {
+        syncCandidatesForEra(s)
+        val oustedId = s.currentPresident.id
+        val oustedProRus = s.currentPresident.proRussiaVector >= 30
+
+        val eligible = s.candidates.filter { c ->
+            isCandidateAvailableInYear(c, s.year) && (!isRevolution || c.id != oustedId)
+        }
+        val pool = if (eligible.isNotEmpty()) eligible else s.candidates.filter { it.id != oustedId }
+
+        val winner = if (isRevolution) {
+            // После Майдана побеждает лидер противоположного лагеря
+            val opposite = pool.filter { (it.proRussiaVector >= 30) != oustedProRus }
+            (if (opposite.isNotEmpty()) opposite else pool).maxByOrNull { it.popularity }
+        } else {
+            pool.maxByOrNull { it.popularity }
+        } ?: return
+
+        if (isRevolution) {
+            // Обрушиваем рейтинг свергнутого президента, чтобы он не воскрес сразу
+            s.candidates.find { it.id == oustedId }?.popularity = 1.0f
+            winner.popularity = max(winner.popularity, 38.0f)
+            normalizePopularity(s)
+        }
+
         val cleanName = winner.name.substringBefore(" / ")
         s.currentPresident = winner
-        s.presidentHatred = (18f + winner.hatredShock).coerceIn(5f, 85f)
+        s.presidentHatred = (16f + winner.hatredShock).coerceIn(5f, 75f)
         s.ideologyScore = ((s.ideologyScore + winner.ideologyAxis) / 2).coerceIn(-100, 100)
 
         when {
             winner.proRussiaVector >= 35 -> {
-                s.corruption = (s.corruption + 30f).coerceIn(15f, 95f)
-                s.addLog("ВИБОРИ ПРЕЗИДЕНТА: Переміг проросійський кандидат $cleanName! РФ не нападає, але корупція зросла на +30% (до ${s.corruption.toInt()}%), курс у НАТО заблоковано!")
+                s.corruption = (s.corruption + 20f).coerceIn(15f, 92f)
+                s.addLog("ВИБОРИ ПРЕЗИДЕНТА: Переміг проросійський кандидат $cleanName! РФ не нападає, але корупція зросла до ${s.corruption.toInt()}%, курс у НАТО заблоковано!")
             }
             winner.proRussiaVector < 15 -> {
-                s.corruption = (s.corruption - 10f).coerceIn(5f, 95f)
-                s.addLog("ВИБОРИ ПРЕЗИДЕНТА: Переміг проєвропейський кандидат $cleanName! Корупція впала на -10%, президент сам просуває реформи та курс у НАТО!")
+                s.corruption = (s.corruption - 12f).coerceIn(5f, 92f)
+                s.addLog("ВИБОРИ ПРЕЗИДЕНТА: Переміг проєвропейський кандидат $cleanName! Корупція впала на -12%, президент просуває реформи та курс у НАТО!")
             }
             else -> {
-                s.corruption = (s.corruption * winner.corruptionMod).coerceIn(10f, 95f)
+                s.corruption = (s.corruption * winner.corruptionMod).coerceIn(10f, 92f)
                 s.addLog("ВИБОРИ ПРЕЗИДЕНТА: Переміг $cleanName (${String.format("%.1f", winner.popularity)}%).")
             }
         }
@@ -126,49 +203,44 @@ object PoliticsEngine {
             s.isInRada = true; s.playerProfession = 0
             s.addLog("ВИБОРИ ДО РАДИ: Ви переобралися депутатом (Довіра: ${s.playerTrust.toInt()}%)!")
         } else {
-            s.isInRada = false
-            if (s.playerProfession == 0) s.playerProfession = 1
-            s.addLog("ПРОГРАШ НА ВИБОРАХ ДО РАДИ: Ви втратили мандат на 5 років! Оберіть професію.")
-        }
-        PartiesRepository.updateParliamentStructure(s)
-    }
-
-    fun updateRegimeName(s: GameState) {
-        val dir = when {
-            s.ideologyScore < -25 -> " (Ліві)"
-            s.ideologyScore > 25 -> " (Праві)"
-            else -> " (Центр)"
-        }
-        s.regimeName = when {
-            s.isAtWar -> "Воєнний стан / Гібрид$dir"
-            s.currentPresident.ideologyAxis <= -75 -> "Соціалістичний / Комуністичний режим"
-            s.currentPresident.authoritarianism >= 70 -> "Суперпрезидентська автократія$dir"
-            s.currentPresident.authoritarianism >= 45 -> "Олігархічний гібридний режим$dir"
-            else -> "Парламентсько-президентська демократія$dir"
-        }
-    }
-
-    fun generateExternalBill(s: GameState): PendingBill {
-        val presName = s.currentPresident.name.substringBefore(" / ")
-        val isProEu = s.currentPresident.proRussiaVector < 15
-        val isProRus = s.currentPresident.proRussiaVector >= 35
-
-        val pool = mutableListOf(
-            PendingBill("Президент ($presName)", "Популістська надбавка до пенсій перед виборами", 3, 25f, -5f, 3.0f, 3f),
-            PendingBill("Фракція промисловців", "Дотації металургії та енергетиці", 4, 25f, 1f, 1.2f, -1f),
-            PendingBill("Опозиція", "Посилення ППО та виробництва БПЛА", 0, 25f, -2f, 0.8f, 4f)
-        )
-
-        if (isProEu) {
-            pool.add(PendingBill("Президент ($presName)", "Євроінтеграційна реформа НАБУ, САП та судів для вступу в НАТО", 1, 30f, -2f, -0.5f, 4f))
-            pool.add(PendingBill("Президент ($presName)", "Перехід армії та ППО на стандарти НАТО", 0, 25f, -1f, 0.5f, 3f))
-        } else if (isProRus) {
-            pool.add(PendingBill("Президент ($presName)", "Скорочення повноважень НАБУ та САП", 1, -30f, 6f, 1.5f, -5f))
-            pool.add(PendingBill("Президент ($presName)", "Позаблоковий статус та відмова від НАТО", 0, -20f, 5f, 0.5f, -6f))
-        } else {
-            pool.add(PendingBill("Офіс Президента", "Посилення вертикалі та контроль над ЗМІ", 2, 25f, 4f, 0.8f, -3f))
-        }
-
-        return pool.random()
-    }
+s.isInRada = false
+if (s.playerProfession == 0) s.playerProfession = 1
+s.addLog("ПРОГРАШ НА ВИБОРАХ ДО РАДИ: Ви втратили мандат на 5 років! Оберіть професію.")
+}
+PartiesRepository.updateParliamentStructure(s)
+}
+fun updateRegimeName(s: GameState) {
+val dir = when {
+s.ideologyScore < -25 -> " (Ліві)"
+s.ideologyScore > 25 -> " (Праві)"
+else -> " (Центр)"
+}
+s.regimeName = when {
+s.isAtWar -> "Воєнний стан / Гібрид$dir"
+s.currentPresident.ideologyAxis <= -75 -> "Соціалістичний / Комуністичний режим"
+s.currentPresident.authoritarianism >= 70 -> "Суперпрезидентська автократія$dir"
+s.currentPresident.authoritarianism >= 45 -> "Олігархічний гібридний режим$dir"
+else -> "Парламентсько-президентська демократія$dir"
+}
+}
+fun generateExternalBill(s: GameState): PendingBill {
+val presName = s.currentPresident.name.substringBefore(" / ")
+val isProEu = s.currentPresident.proRussiaVector < 15
+val isProRus = s.currentPresident.proRussiaVector >= 35
+val pool = mutableListOf(
+PendingBill("Президент ($presName)", "Популістська надбавка до пенсій перед виборами", 3, 25f, -5f, 3.0f, 3f),
+PendingBill("Фракція промисловців", "Дотації металургії та енергетиці", 4, 25f, 1f, 1.2f, -1f),
+PendingBill("Опозиція", "Посилення ППО та виробництва БПЛА", 0, 25f, -2f, 0.8f, 4f)
+)
+if (isProEu) {
+pool.add(PendingBill("Президент ($presName)", "Євроінтеграційна реформа НАБУ, САП та судів для вступу в НАТО", 1, 30f, -2f, -0.5f, 4f))
+pool.add(PendingBill("Президент ($presName)", "Перехід армії та ППО на стандарти НАТО", 0, 25f, -1f, 0.5f, 3f))
+} else if (isProRus) {
+pool.add(PendingBill("Президент ($presName)", "Скорочення повноважень НАБУ та САП", 1, -30f, 6f, 1.5f, -5f))
+pool.add(PendingBill("Президент ($presName)", "Позаблоковий статус та відмова від НАТО", 0, -20f, 5f, 0.5f, -6f))
+} else {
+pool.add(PendingBill("Офіс Президента", "Посилення вертикалі та контроль над ЗМІ", 2, 25f, 4f, 0.8f, -3f))
+}
+return pool.random()
+}
 }
