@@ -1,5 +1,6 @@
 package com.tuman.parliament
 
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.widget.*
@@ -18,11 +19,26 @@ object UiTabsPart3 {
         val currentParty = PartiesRepository.getPlayerParty()
         list.addView(TextView(ctx).apply {
             text = if (s.isInRada)
-                "\n🏛 Ви в Раді | Фракція: ${currentParty.name} (${currentParty.seats} місць, стаж: ${PartiesRepository.loyaltyDays} дн.)\nДо виборів у Раду: ${s.daysUntilRadaElection} дн."
+                "\n🏛 ВЕРХОВНА РАДА | Спікер: ${PartiesRepository.speakerName}\n" +
+                "Більшість: ${PartiesRepository.coalitionName}\n" +
+                "Ваша фракція: ${currentParty.name} (${currentParty.seats} місць, стаж: ${PartiesRepository.loyaltyDays} дн.)\n" +
+                "Втома від популізму: ${PoliticsEngine.populismFatigue.toInt()}% | До виборів: ${s.daysUntilRadaElection} дн."
             else
                 "\n📢 Ви ПОЗА РАДОЮ (до виборів: ${s.daysUntilRadaElection} дн.). Оберіть професію:"
-            setTextColor(Color.parseColor("#93C5FD")); textSize = 13f; setPadding(0, 10, 0, 10)
+            setTextColor(Color.parseColor("#93C5FD")); textSize = 13f; setPadding(0, 10, 0, 8)
         })
+
+        if (s.isInRada && currentParty.id != "independent") {
+            list.addView(Button(ctx).apply {
+                text = "🤝 Зібрати свою коаліцію навколо «${currentParty.name}» (226+ гол.)"
+                setBackgroundColor(Color.parseColor("#1D4ED8"))
+                textSize = 11f
+                setOnClickListener {
+                    Toast.makeText(ctx, PartiesRepository.formPlayerCoalition(s), Toast.LENGTH_LONG).show()
+                    onUpdate(); onRefreshTab()
+                }
+            })
+        }
 
         if (currentParty.id != "independent") {
             if (currentParty.courseChanged) {
@@ -54,15 +70,16 @@ object UiTabsPart3 {
         }
 
         if (s.isImprisoned) {
+            val bailPrice = OligarchsRepository.getDynamicPecherskBail(s).toInt()
             list.addView(Button(ctx).apply {
-                text = "⚖️ Відкупитися через Печерський суд (-150 млрд болотної валюти ₽)"
+                text = "⚖️ Відкупитися через Печерський суд (-$bailPrice млрд болотної валюти ₽)"
                 setBackgroundColor(Color.parseColor("#B45309"))
                 setOnClickListener { Toast.makeText(ctx, OligarchsRepository.bailPlayerViaPechersk(s), Toast.LENGTH_LONG).show(); onUpdate(); onRefreshTab() }
             })
         }
 
         list.addView(TextView(ctx).apply {
-            text = "\n💼 ОЛІГАРХІЧНІ КЛАНИ (Болотна валюта: ${CrisesAndSwamp.swampRubles.toInt()} млрд ₽):"
+            text = "\n💼 ОЛІГАРХИ УКРАЇНИ (Болотна валюта: ${CrisesAndSwamp.swampRubles.toInt()} млрд ₽):"
             setTextColor(Color.parseColor("#FDE047")); textSize = 14f; setPadding(0, 8, 0, 8)
         })
         OligarchsRepository.clans.forEach { clan ->
@@ -71,19 +88,32 @@ object UiTabsPart3 {
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, 10) }
             }
             val st = if (clan.isJailed) " [🔒 За ґратами]" else " [Капітал: $${clan.wealthBln.toInt()}B | Лояльність: ${clan.loyaltyToPlayer}%]"
-            card.addView(TextView(ctx).apply { text = "${clan.name}$st\n${clan.sector}"; setTextColor(Color.WHITE); textSize = 13f })
+            card.addView(TextView(ctx).apply {
+                text = "${clan.personName} (${clan.name})$st\nСектор: ${clan.sector}"
+                setTextColor(Color.WHITE); textSize = 13f
+            })
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(Button(ctx).apply {
+                text = "📖 Досьє"; textSize = 10f
+                setOnClickListener {
+                    AlertDialog.Builder(ctx)
+                        .setTitle("${clan.personName} — ${clan.name}")
+                        .setMessage("СЕКТОР: ${clan.sector}\nКАПІТАЛ: $${clan.wealthBln.toInt()} млрд\n\nІСТОРІЯ ТА ПОЛІТИЧНИЙ ВПЛИВ:\n${clan.bioAndPolitics}")
+                        .setPositiveButton("OK", null).show()
+                }
+            })
             if (!clan.isJailed) {
-                val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                val dynBribe = OligarchsRepository.getDynamicOligarchBribe(s, clan).toInt()
                 row.addView(Button(ctx).apply {
-                    text = "💰 Хабар (+100 млрд ₽)"; textSize = 10.5f
+                    text = "💰 Хабар (+${dynBribe}₽)"; textSize = 10f
                     setOnClickListener { Toast.makeText(ctx, OligarchsRepository.takeBribe(s, clan), Toast.LENGTH_SHORT).show(); onUpdate(); onRefreshTab() }
                 })
                 row.addView(Button(ctx).apply {
-                    text = "⚖️ Посадити (НАБУ/Суд)"; textSize = 10.5f
+                    text = "⚖️ Посадити"; textSize = 10f
                     setOnClickListener { Toast.makeText(ctx, OligarchsRepository.tryJailOligarch(s, clan), Toast.LENGTH_LONG).show(); onUpdate(); onRefreshTab() }
                 })
-                card.addView(row)
             }
+            card.addView(row)
             list.addView(card)
         }
 
