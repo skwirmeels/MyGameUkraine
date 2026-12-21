@@ -97,11 +97,10 @@ object MediaPropagandaEngine {
         return lastStatementLog
     }
 
-    fun launchPlayerCampaignOnMayor(
+    fun launchPlayerCampaignOnRegionMayor(
         s: GameState,
         channel: MediaChannel,
         reg: RegionInfo,
-        target: MayorCandidate,
         narrative: PropagandaNarrative
     ): String {
         if (s.isImprisoned) return "Ви у в'язниці!"
@@ -113,29 +112,19 @@ object MediaPropagandaEngine {
         else s.treasuryBln -= channel.costBln
 
         val speakerTrustMult = ((s.playerTrust - s.playerDistrust * 0.5f) / 60f).coerceIn(0.35f, 1.85f)
-        var swing = 9.0f * channel.reachMult * channel.baseCredibility * speakerTrustMult
+        val delta = (10f * channel.reachMult * channel.baseCredibility * speakerTrustMult).toInt().coerceIn(3, 25)
 
         when (narrative) {
-            PropagandaNarrative.PRO_RUSSIAN_TRAITOR -> {
-                swing *= if (target.archetype == MayorArchetype.PRO_RUSSIAN) 1.6f else 0.6f
-                target.rating = max(0.2f, target.rating - swing)
-            }
-            PropagandaNarrative.THIEF_CORRUPT -> {
-                if (target.isSecretlyCorrupt) {
-                    swing *= 1.85f
-                } else {
-                    swing *= 0.55f
-                    s.playerDistrust = min(95f, s.playerDistrust + 2.0f)
-                }
-                target.rating = max(0.2f, target.rating - swing)
+            PropagandaNarrative.PRO_RUSSIAN_TRAITOR, PropagandaNarrative.THIEF_CORRUPT -> {
+                reg.loyalty = max(5, reg.loyalty - delta)
             }
             PropagandaNarrative.SAVIOR_PROMO -> {
-                target.rating = min(75f, target.rating + swing)
+                reg.loyalty = min(100, reg.loyalty + delta)
             }
         }
 
-        val quote = String.format(narrative.quoteTemplate, "${target.name} (${reg.name})")
-        lastStatementLog = "📺 [${channel.name}] Заява по регіону: «$quote»"
+        val quote = String.format(narrative.quoteTemplate, "мер ${reg.mayor} (${reg.name})")
+        lastStatementLog = "📺 [${channel.name}] Заява по регіону: «$quote» (лояльність регіону: ${reg.loyalty}%)"
         s.addLog(lastStatementLog)
         return lastStatementLog
     }
@@ -149,10 +138,6 @@ object MediaPropagandaEngine {
         if (Random.nextBoolean()) {
             val speakerReg = s.regions.filter { !it.isOccupied }.randomOrNull() ?: return
             val speakerTrust = (speakerReg.loyalty / 100f).coerceIn(0.25f, 1.35f)
-            val speakerPool = MayorCandidatesEngine.ensurePoolForRegion(speakerReg, s)
-            val mayorObj = speakerPool.firstOrNull { it.name == speakerReg.mayor }
-
-            val isSpeakerProRus = mayorObj?.archetype == MayorArchetype.PRO_RUSSIAN
             val presClean = s.currentPresident.name.substringBefore(" / ")
 
             if (Random.nextFloat() < 0.55f) {
@@ -169,15 +154,9 @@ object MediaPropagandaEngine {
                 }
             } else {
                 val targetReg = s.regions.filter { !it.isOccupied && it.id != speakerReg.id }.randomOrNull() ?: return
-                val targetLeader = MayorCandidatesEngine.getNextMayorLeader(targetReg, s)
-                val attackText = if (isSpeakerProRus) {
-                    "«Увага! ${targetLeader.name} — злодій і корупціонер, він розкрадає ваші гроші!»"
-                } else {
-                    "«Увага! ${targetLeader.name} — проросійський колаборант, не голосуйте за нього!»"
-                }
-                val dmg = 5.5f * speakerTrust * ch.baseCredibility
-                targetLeader.rating = max(0.3f, targetLeader.rating - dmg)
-                lastStatementLog = "🎙 Мер ${speakerReg.mayor} (довіра ${speakerReg.loyalty}%): $attackText"
+                val dmg = (6f * speakerTrust * ch.baseCredibility).toInt().coerceAtLeast(2)
+                targetReg.loyalty = max(5, targetReg.loyalty - dmg)
+                lastStatementLog = "🎙 Мер ${speakerReg.mayor} (довіра ${speakerReg.loyalty}%): «Увага! Мер ${targetReg.mayor} (${targetReg.name}) — злодій і корупціонер, він розкрадає ваші гроші!»"
                 s.addLog(lastStatementLog)
             }
         } else {
@@ -201,31 +180,32 @@ object MediaPropagandaEngine {
 
     data class RegimeChangeCheck(
         val canChange: Boolean,
-val citizenTrustOk: Boolean,
-val mayorsTrustOk: Boolean,
-val radaVotesOk: Boolean,
-val repressiveBudgetOk: Boolean,
-val avgMayorLoyalty: Int,
-val loyalRadaSeats: Int,
-val repressiveSharePct: Float
-)
-fun evaluatePresidentRegimeChange(s: GameState): RegimeChangeCheck {
-val citizenTrustOk = s.presidentHatred < 22f
-val controlled = s.regions.filter { !it.isOccupied }
-val avgMayorLoyalty = if (controlled.isNotEmpty()) controlled.map { it.loyalty }.average().toInt() else 50
-val mayorsTrustOk = avgMayorLoyalty >= 72
-val loyalSeats = PartiesRepository.parties.sumOf { p ->
-val aligned = (p.id == "sluga" || p.id == "pr" || p.id == "opzzh" || p.id == "es" || p.id == "batkivshchyna")
-if (aligned) p.seats else p.seats / 3
-}
-val radaVotesOk = loyalSeats >= 260
+        val citizenTrustOk: Boolean,
+        val mayorsTrustOk: Boolean,
+        val radaVotesOk: Boolean,
+        val repressiveBudgetOk: Boolean,
+        val avgMayorLoyalty: Int,
+        val loyalRadaSeats: Int,
+        val repressiveSharePct: Float
+    )
+
+    fun evaluatePresidentRegimeChange(s: GameState): RegimeChangeCheck {
+        val citizenTrustOk = s.presidentHatred < 22f
+        val controlled = s.regions.filter { !it.isOccupied }
+        val avgMayorLoyalty = if (controlled.isNotEmpty()) controlled.map { it.loyalty }.average().toInt() else 50
+        val mayorsTrustOk = avgMayorLoyalty >= 72
+
+        val loyalSeats = PartiesRepository.parties.sumOf { p ->
+            val aligned = (p.id == "sluga" || p.id == "pr" || p.id == "opzzh" || p.id == "es" || p.id == "batkivshchyna")
+            if (aligned) p.seats else p.seats / 3
+        }
+        val radaVotesOk = loyalSeats >= 260
 val totalAlloc = s.budgetItems.sumOf { it.allocation.toDouble() }.toFloat().coerceAtLeast(1f)
 val repressiveAlloc = s.budgetItems.filter { it.category == 1 }.sumOf { it.allocation.toDouble() }.toFloat()
 val repressiveSharePct = (repressiveAlloc / totalAlloc) * 100f
 val repressiveBudgetOk = repressiveSharePct >= 40.0f
-val canAll = citizenTrustOk && mayorsTrustOk && radaVotesOk && repressiveBudgetOk
 return RegimeChangeCheck(
-canChange = canAll,
+canChange = citizenTrustOk && mayorsTrustOk && radaVotesOk && repressiveBudgetOk,
 citizenTrustOk = citizenTrustOk,
 mayorsTrustOk = mayorsTrustOk,
 radaVotesOk = radaVotesOk,
