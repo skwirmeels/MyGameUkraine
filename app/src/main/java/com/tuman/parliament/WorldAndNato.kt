@@ -15,7 +15,7 @@ data class ForeignCountry(
     var inflationPct: Float,
     var armyPower: Int,
     var isNato: Boolean,
-    var relationToUkraine: Int, // -100..+100
+    var relationToUkraine: Int,
     var loanFromUkraineBln: Double = 0.0,
     var isAtWarWithUkraine: Boolean = false
 )
@@ -25,7 +25,7 @@ data class MilitaryItem(
     val name: String,
     val sellerCountryId: String,
     val sellerLabel: String,
-    val currency: String, // "USD" или "EUR"
+    val currency: String,
     val basePriceBln: Double,
     val minYear: Int,
     val isAirDefense: Boolean,
@@ -38,9 +38,9 @@ object WorldRepository {
     val marketItems = mutableListOf<MilitaryItem>()
 
     var ukraineInNato: Boolean = false
-    var goldPriceUsd: Double = 285.0  // Цена золота за унцию ($), растёт с 2000 года
-    var rubPerUah: Float = 5.30f      // Сколько рублей дают за 1 грн (рубль постоянно падает -> число растёт)
-    var rubPerUsd: Float = 28.5f      // Курс рубля к доллару (постоянно слабеет)
+    var goldPriceUsd: Double = 285.0
+    var rubPerUah: Float = 5.30f
+    var rubPerUsd: Float = 28.5f
 
     fun reset() {
         ukraineInNato = false
@@ -88,7 +88,6 @@ object WorldRepository {
 
     fun getEffectiveItemPrice(s: GameState, item: MilitaryItem): Double {
         var mult = 1.0
-        // В 2018-2028 гг. США ухудшают отношения (-10%) и поднимают цены на +15%
         if (item.sellerCountryId == "usa" && isUsaToughEra(s.year)) {
             mult *= 1.15
         }
@@ -111,7 +110,6 @@ object WorldRepository {
         }
 
         val price = getEffectiveItemPrice(s, item)
-        // Евро дороже доллара (~1.08), поэтому списываем эквивалент из валютных ЗВР
         val fxCostUsd = if (item.currency == "EUR") price * 1.08 else price
         if (s.fxReservesBln < fxCostUsd) {
             return "Недостатньо валюти у ЗВР (потрібно $price млрд ${item.currency})!"
@@ -148,7 +146,7 @@ object WorldRepository {
         if (s.treasuryBln < amountBln + 5.0) return "Недостатньо вільних коштів у казні для кредитування!"
 
         s.treasuryBln -= amountBln
-        target.loanFromUkraineBln += amountBln * 1.18 // Под 18% годовых
+        target.loanFromUkraineBln += amountBln * 1.18
         target.gdpBln += amountBln * 0.8
         target.relationToUkraine = min(100, target.relationToUkraine + 14)
 
@@ -166,8 +164,8 @@ object WorldRepository {
         if (s.isAtWar) {
             return "❌ Статут НАТО не дозволяє прийняти країну під час активних бойових дій на її території!"
         }
-        val nabuPower = s.budgetItems.allocation
-        val defensePower = s.budgetItems.allocation
+        val nabuPower = s.budgetItems[10].allocation
+        val defensePower = s.budgetItems[0].allocation
         if (s.corruption > 35f || nabuPower < 115f || defensePower < 120f) {
             return "❌ НАТО вимагає: корупція <35% (зараз ${s.corruption.toInt()}%), НАБУ >115% та Міноборони >120%!"
         }
@@ -198,34 +196,29 @@ object WorldRepository {
     fun tickWorldMonthly(s: GameState) {
         if (countries.isEmpty()) reset()
 
-        // 1. Рост золота (XAU) и постоянное обесценивание рубля РФ (RUB)
-goldPriceUsd = (goldPriceUsd * (1.003 + Random.nextDouble() * 0.012)).coerceIn(250.0, 4500.0)
-val is2018to2028 = isUsaToughEra(s.year)
-// Рубль всегда падает (курс RUB/USD и RUB/UAH растёт), в 2018-2028 падает медленнее
-val rubDevalFactor = if (is2018to2028) (1.002f + Random.nextFloat() * 0.006f)
-else (1.012f + Random.nextFloat() * 0.025f)
-rubPerUsd = (rubPerUsd * rubDevalFactor).coerceIn(25.0f, 9999.0f)
-rubPerUah = (rubPerUsd / max(2.0f, s.usdRate)).coerceIn(1.5f, 500.0f)
-// Вход Румынии и Балтии в НАТО в 2004 году
-if (s.year >= 2004) {
+        goldPriceUsd = (goldPriceUsd * (1.003 + Random.nextDouble() * 0.012)).coerceIn(250.0, 4500.0)
+        val is2018to2028 = isUsaToughEra(s.year)
+        val rubDevalFactor = if (is2018to2028) (1.002f + Random.nextFloat() * 0.006f)
+        else (1.012f + Random.nextFloat() * 0.025f)
+        rubPerUsd = (rubPerUsd * rubDevalFactor).coerceIn(25.0f, 9999.0f)
+        rubPerUah = (rubPerUsd / max(2.0f, s.usdRate)).coerceIn(1.5f, 500.0f)
+
+        if (s.year >= 2004) {
 countries.find { it.id == "romania" }?.isNato = true
 countries.find { it.id == "baltics" }?.isNato = true
 }
-// Особый период 2018-2028 для США и РФ
 if (s.year == 2018 && s.month == 1) {
 countries.find { it.id == "usa" }?.let {
 it.relationToUkraine = max(-100, it.relationToUkraine - 10)
 }
 s.addLog("🇺🇸 ГЕОПОЛІТИКА 2018–2028: Відносини зі США погіршились (-10%), ціни на закупівлю зброї США +15%, експортні ціни -15%.")
 }
-// 2. Автономная симуляция экономик всех стран
 for (c in countries) {
 if (c.id == "russia") {
-// Для РФ 2018-2028 — единственное время, когда экономика около нуля, а иначе постоянно минусовая
 c.gdpGrowthPct = if (is2018to2028) {
-(-0.4 + Random.nextDouble() * 0.9) // около 0% (-0.4% .. +0.5%)
+(-0.4 + Random.nextDouble() * 0.9)
 } else {
-(-3.8 + Random.nextDouble() * 2.5) // постоянно минусовая (-3.8% .. -1.3%)
+(-3.8 + Random.nextDouble() * 2.5)
 }
 c.inflationPct = if (is2018to2028) (6.5f + Random.nextFloat() * 3f) else (14.0f + Random.nextFloat() * 9f)
 c.gdpBln = max(80.0, c.gdpBln * (1.0 + c.gdpGrowthPct / 1200.0))
@@ -235,7 +228,6 @@ c.gdpGrowthPct = baseGrowth + (Random.nextDouble() * 1.6 - 0.6)
 c.inflationPct = (2.2f + Random.nextFloat() * 3.5f)
 c.gdpBln *= (1.0 + c.gdpGrowthPct / 1200.0)
 }
-// Погашение кредитов, выданных Украиной
 if (c.loanFromUkraineBln > 0.05) {
 val monthlyRepay = min(c.loanFromUkraineBln, 0.45)
 c.loanFromUkraineBln -= monthlyRepay
