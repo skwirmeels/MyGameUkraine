@@ -15,14 +15,12 @@ import kotlin.math.max
 
 class MapView(context: Context, private val s: GameState) : View(context) {
     private val baseMap: Bitmap? = runCatching {
-        // 1. Сначала узнаём реальный размер 4K-картинки, не загружая её в память
         val boundsOpts = BitmapFactory.Options().apply {
             inJustDecodeBounds = true
             inScaled = false
         }
         BitmapFactory.decodeResource(context.resources, R.drawable.eastern_europe_regions, boundsOpts)
 
-        // 2. Вычисляем коэффициент сжатия до ~1280px (FullHD/HD), чтобы не пробить лимит памяти
         var sample = 1
         while (boundsOpts.outWidth / sample > 1400 || boundsOpts.outHeight / sample > 1000) {
             sample *= 2
@@ -118,7 +116,7 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 return (r + g + b) < 380
             }
 
-            fun floodFill(startNormX: Float, startNormY: Float, tintColor: Int) {
+            fun floodFill(startNormX: Float, startNormY: Float, tintColor: Int, alpha: Float = 0.56f) {
                 val sx = (startNormX * w).toInt().coerceIn(1, w - 2)
                 val sy = (startNormY * h).toInt().coerceIn(1, h - 2)
                 val startIdx = sy * w + sx
@@ -127,7 +125,6 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 val tr = (tintColor shr 16) and 0xFF
                 val tg = (tintColor shr 8) and 0xFF
                 val tb = tintColor and 0xFF
-                val alpha = 0.52f
 
                 var head = 0
                 var tail = 0
@@ -167,41 +164,51 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 }
             }
 
-            val seaColor = Color.parseColor("#1E3A8A")
+            // 1. Насыщенный морской синий для Чёрного, Азовского и остальных морей
+            val seaColor = Color.parseColor("#0284C7")
             val seaSeeds = listOf(
-                0.55f to 0.65f, 0.72f to 0.68f, 0.68f to 0.58f,
-                0.16f to 0.08f, 0.12f to 0.72f, 0.34f to 0.88f
+                0.52f to 0.72f, 0.65f to 0.72f, 0.74f to 0.67f, // Чёрное море (открытая вода)
+                0.70f to 0.58f, 0.67f to 0.60f,                   // Азовское море
+                0.16f to 0.08f, 0.12f to 0.72f, 0.34f to 0.88f,   // Балтийское, Адриатическое, Эгейское
+                0.96f to 0.75f                                    // Каспийское море
             )
-            for ((sx, sy) in seaSeeds) floodFill(sx, sy, seaColor)
+            for ((sx, sy) in seaSeeds) floodFill(sx, sy, seaColor, alpha = 0.72f)
 
+            // 2. Все 25 регионов Украины (включая дополнительные полигоны внутри областей)
             for (reg in s.regions) {
                 val color = when {
                     reg.id == selId -> Color.parseColor("#FACC15")
                     reg.isOccupied -> Color.parseColor("#DC2626")
                     else -> Color.parseColor("#2563EB")
                 }
-                floodFill(reg.normX, reg.normY, color)
+                floodFill(reg.normX, reg.normY, color, alpha = 0.58f)
+                for ((ex, ey) in reg.extraSeeds) {
+                    floodFill(ex, ey, color, alpha = 0.58f)
+                }
             }
 
-            val euColor = Color.parseColor("#16A34A")
-            val byColor = Color.parseColor("#7C3AED")
-            val ruColor = Color.parseColor("#991B1B")
-            val neutralColor = Color.parseColor("#475569")
+            // 3. Соседние государства: ЕС, Беларусь, РФ, Турция, Кавказ
+            val euColor = Color.parseColor("#16A34A")       // Польша, Румыния, Молдова, Балтия, Балканы
+            val byColor = Color.parseColor("#7C3AED")       // Беларусь
+            val ruColor = Color.parseColor("#B91C1C")       // РФ
+            val turkeyColor = Color.parseColor("#D97706")   // Турция (тёплый янтарно-песочный)
+            val caucasusColor = Color.parseColor("#0D9488") // Грузия, Армения, Азербайджан (бирюзовый)
 
-            for (y in 2 until h - 2 step 5) {
-                for (x in 2 until w - 2 step 5) {
+            for (y in 2 until h - 2 step 4) {
+                for (x in 2 until w - 2 step 4) {
                     val idx = y * w + x
                     if (visited[idx] || isBorder(pixels[idx])) continue
                     val nx = x.toFloat() / w
                     val ny = y.toFloat() / h
 
                     val neighborColor = when {
-                        ny > 0.74f && nx > 0.42f -> neutralColor
+                        ny > 0.78f && nx > 0.42f -> turkeyColor
+                        ny in 0.66f..0.82f && nx > 0.78f -> caucasusColor
                         nx in 0.31f..0.52f && ny in 0.08f..0.28f -> byColor
-                        nx < 0.49f -> euColor
+                        nx < 0.48f -> euColor
                         else -> ruColor
                     }
-                    floodFill(nx, ny, neighborColor)
+                    floodFill(nx, ny, neighborColor, alpha = 0.50f)
                 }
             }
 
@@ -242,28 +249,26 @@ class MapView(context: Context, private val s: GameState) : View(context) {
 
         canvas.drawText("ПОЛЬЩА / ЄС", mapWpx * 0.19f, mapHpx * 0.22f, countryLabelPaint)
         canvas.drawText("БІЛОРУСЬ", mapWpx * 0.42f, mapHpx * 0.18f, countryLabelPaint)
-        canvas.drawText("РУМУНІЯ / МОЛДОВА", mapWpx * 0.34f, mapHpx * 0.56f, countryLabelPaint)
-        canvas.drawText("РФ", mapWpx * 0.82f, mapHpx * 0.28f, countryLabelPaint)
-
-        if (scaleFactor >= 1.45f) {
-            for (reg in s.regions) {
-                val shortName = reg.name.replace(" обл.", "").replace(" + Київ", "")
-                canvas.drawText(shortName, reg.normX * mapWpx, reg.normY * mapHpx, regionLabelPaint)
-            }
-        }
-
-        canvas.restore()
-
-        s.selectedRegion?.let { reg ->
-            drawRegionCard(canvas, reg)
-        }
-    }
-
-    private fun drawRegionCard(canvas: Canvas, reg: RegionInfo) {
-        val margin = 24f
-        val cardH = 255f
-        val rect = RectF(margin, height - cardH - 16f, width - margin, height - 16f)
-
+canvas.drawText("РУМУНІЯ / МОЛДОВА", mapWpx * 0.34f, mapHpx * 0.56f, countryLabelPaint)
+canvas.drawText("ЧОРНЕ МОРЕ", mapWpx * 0.60f, mapHpx * 0.73f, countryLabelPaint)
+canvas.drawText("ТУРЕЧЧИНА", mapWpx * 0.62f, mapHpx * 0.87f, countryLabelPaint)
+canvas.drawText("КАВКАЗ", mapWpx * 0.88f, mapHpx * 0.74f, countryLabelPaint)
+canvas.drawText("РФ", mapWpx * 0.82f, mapHpx * 0.28f, countryLabelPaint)
+if (scaleFactor >= 1.45f) {
+for (reg in s.regions) {
+val shortName = reg.name.replace(" обл.", "").replace(" + Київ", "")
+canvas.drawText(shortName, reg.normX * mapWpx, reg.normY * mapHpx, regionLabelPaint)
+}
+}
+canvas.restore()
+s.selectedRegion?.let { reg ->
+drawRegionCard(canvas, reg)
+}
+}
+private fun drawRegionCard(canvas: Canvas, reg: RegionInfo) {
+val margin = 24f
+val cardH = 255f
+val rect = RectF(margin, height - cardH - 16f, width - margin, height - 16f)
 cardStrokePaint.color = if (reg.isOccupied) Color.parseColor("#EF4444") else Color.parseColor("#3B82F6")
 canvas.drawRoundRect(rect, 22f, 22f, cardBgPaint)
 canvas.drawRoundRect(rect, 22f, 22f, cardStrokePaint)
@@ -272,14 +277,14 @@ val x = rect.left + 26f
 var y = rect.top + 46f
 canvas.drawText("${reg.name}   [✕]", x, y, cardTitlePaint)
 y += 40f
-cardTextPaint.color = if (reg.isOccupied) Color.parseColor("#FCA5A5") else Color.parseColor("#86EFAC")
+    cardTextPaint.color = if (reg.isOccupied) Color.parseColor("#FCA5A5") else Color.parseColor("#86EFAC")
 canvas.drawText(status, x, y, cardTextPaint)
 y += 38f
 cardTextPaint.color = Color.parseColor("#E2E8F0")
 canvas.drawText("Мер: ${reg.mayor}  |  Нас.: ${reg.populationMln} млн", x, y, cardTextPaint)
 y += 38f
 val inc = if (reg.isOccupied) 0.0 else reg.monthlyIncomeBln
-      val exp = if (reg.isOccupied) 0.0 else reg.monthlyExpenseBln
+val exp = if (reg.isOccupied) 0.0 else reg.monthlyExpenseBln
 canvas.drawText("Доходи: +${String.format("%.2f", inc)} млрд/міс  |  Витрати: -${String.format("%.2f", exp)} млрд/міс", x, y, cardTextPaint)
 }
 override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -288,7 +293,7 @@ when (event.actionMasked) {
 MotionEvent.ACTION_DOWN -> {
 downX = event.x; downY = event.y
 lastTouchX = event.x; lastTouchY = event.y
-isDragging = false
+    isDragging = false
 }
 MotionEvent.ACTION_MOVE -> {
 if (!scaleDetector.isInProgress) {
@@ -296,7 +301,7 @@ val dx = event.x - lastTouchX
 val dy = event.y - lastTouchY
 if (abs(event.x - downX) > 12f || abs(event.y - downY) > 12f) {
 isDragging = true
-  }
+}
 offsetX += dx
 offsetY += dy
 lastTouchX = event.x; lastTouchY = event.y
@@ -318,11 +323,11 @@ invalidate()
 return
 }
 val mapWpx = 1100f
-  val mapHpx = 760f
+val mapHpx = 760f
 val normX = ((touchX - offsetX) / scaleFactor) / mapWpx
 val normY = ((touchY - offsetY) / scaleFactor) / mapHpx
 val tapped = RegionsRepository.findNearestRegion(normX, normY, s.regions, maxRadius = 0.055f)
 s.selectedRegion = tapped
 invalidate()
-}
+  }
 }
