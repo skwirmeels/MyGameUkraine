@@ -10,11 +10,17 @@ object PartiesRepository {
     var loyaltyDays: Int = 0
     private var lastCalculatedYear: Int = 2000
 
+    var speakerName: String = "Іван Плющ"
+    var coalitionName: String = "Ситуативна більшість (234 голоси)"
+    var coalitionSeats: Int = 234
+    var isPlayerInCoalition: Boolean = true
+
     fun initParties() {
         allParties.clear()
         playerPartyId = "independent"
         loyaltyDays = 0
         lastCalculatedYear = 2000
+        speakerName = "Іван Плющ"
         allParties.addAll(PartiesPart1.getList())
         allParties.addAll(PartiesPart2.getList())
         recalculateSeats(2000)
@@ -33,10 +39,78 @@ object PartiesRepository {
         return allParties.find { it.id == playerPartyId } ?: allParties.first()
     }
 
+    fun updateParliamentStructure(s: GameState) {
+        val active = getAvailableParties(s.year)
+        val presIsProRus = s.currentPresident.proRussiaVector >= 35
+
+        // Формируем коалицию вокруг политического вектора президента
+        val aligned = active.filter {
+            if (presIsProRus) it.proRussiaVector >= 0 else it.proRussiaVector < 25
+        }.sortedByDescending { it.seats }
+
+        var sumSeats = 0
+        val coalitionParties = mutableListOf<PoliticalParty>()
+        for (p in aligned) {
+            coalitionParties.add(p)
+            sumSeats += p.seats
+            if (sumSeats >= 235) break
+        }
+
+        // Если голосов не хватает до 226 — добираем мажоритарщиками / тушками
+        if (sumSeats < 226) {
+            sumSeats = (sumSeats + 38).coerceAtMost(260)
+        }
+
+        coalitionSeats = sumSeats.coerceIn(190, 340)
+        val playerParty = getPlayerParty()
+        isPlayerInCoalition = coalitionParties.any { it.id == playerParty.id } || playerParty.id == "independent"
+
+        coalitionName = if (coalitionSeats >= 226) {
+            "Коаліція «${coalitionParties.firstOrNull()?.name ?: "Більшість"}» ($coalitionSeats гол.)"
+        } else {
+            "⚠️ Парламентська криза — немає 226 голосів ($coalitionSeats)"
+        }
+
+        speakerName = when {
+            s.year < 2002 -> "Іван Плющ"
+            s.year < 2006 -> "Володимир Литвин"
+            s.year < 2007 -> "Олександр Мороз"
+            s.year < 2008 -> "Арсеній Яценюк"
+            s.year < 2012 -> "Володимир Литвин"
+            s.year < 2014 -> "Володимир Рибак"
+            s.year < 2016 -> "Володимир Гройсман"
+            s.year < 2019 -> "Андрій Парубій"
+            s.year < 2021 -> "Дмитро Разумков"
+            else -> "Руслан Стефанчук"
+        }
+    }
+
+    fun formPlayerCoalition(s: GameState): String {
+        if (!s.isInRada || s.isImprisoned) return "Ви повинні бути чинним депутатом у Раді!"
+        val p = getPlayerParty()
+        if (p.id == "independent") return "Спочатку вступіть у партію або створіть власну!"
+        val cost = SwampBribes.getDynamicBribeCost(s, 20.0)
+        if (CrisesAndSwamp.swampRubles < cost && s.treasuryBln < 10.0) {
+            return "Потрібно ${cost.toInt()} млрд ₽ на переманювання мажоритарників у коаліцію!"
+        }
+        if (CrisesAndSwamp.swampRubles >= cost) CrisesAndSwamp.swampRubles -= cost else s.treasuryBln -= 10.0
+
+        coalitionSeats = max(232, coalitionSeats + 24)
+        isPlayerInCoalition = true
+        coalitionName = "Коаліція «${p.name}» ($coalitionSeats гол.)"
+        s.playerTrust = min(100f, s.playerTrust + 3f)
+        val msg = "🏛 СФОРМОВАНО НОВУ КОАЛІЦІЮ навколо «${p.name}» ($coalitionSeats голосів у Раді)!"
+        s.addLog(msg)
+        return msg
+    }
+
     fun tickPartyDynamics(s: GameState) {
         if (allParties.isEmpty()) initParties()
         if (s.year != lastCalculatedYear) {
             recalculateSeats(s.year)
+        }
+        if (s.day == 1) {
+            updateParliamentStructure(s)
         }
 
         val p = getPlayerParty()
@@ -65,6 +139,7 @@ object PartiesRepository {
         if (s.isImprisoned) return "Ви у в'язниці!"
         playerPartyId = party.id
         loyaltyDays = 1
+        updateParliamentStructure(s)
         if (party.proRussiaVector >= 35) {
             s.playerDistrust = min(100f, s.playerDistrust + 8f)
             s.addLog("Ви вступили до фракції «${party.name}». Недовіра частини громадян зросла.")
@@ -84,6 +159,7 @@ object PartiesRepository {
         old.scandalText = ""
         playerPartyId = "independent"
         loyaltyDays = 0
+        updateParliamentStructure(s)
 
         if (wasBetrayal) {
             s.playerTrust = min(100f, s.playerTrust + 9.0f)
@@ -120,6 +196,7 @@ object PartiesRepository {
         playerPartyId = id
         loyaltyDays = 1
         recalculateSeats(s.year)
+        updateParliamentStructure(s)
         s.addLog("СТВОРЕНО ВЛАСНУ ПАРТІЮ: «${newParty.name}»!")
         return "Створено партію «${newParty.name}»!"
     }
