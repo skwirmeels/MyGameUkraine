@@ -40,7 +40,6 @@ object EconomyEngine {
     }
 
     fun updateTechEras(s: GameState) {
-        // 1. Появление Bitcoin в 2009 году
         if (s.year == 2009 && s.month == 1 && s.day == 3) {
             s.btcPriceUsd = 100.0
             s.addLog("₿ ТЕХНОЛОГІЯ 2009: Запущено мережу Bitcoin! Відкрито будівництво криптоферм у промисловості.")
@@ -49,7 +48,6 @@ object EconomyEngine {
             s.btcPriceUsd = 0.0
         }
 
-        // 2. Эволюция БПЛА в 2014 и 2022 годах
         if (s.year < 2014) {
             s.budgetItems[2].name = "Військова електроніка та зв'язок"
         } else if (s.year < 2022) {
@@ -104,7 +102,8 @@ object EconomyEngine {
         s.fxReservesBln -= 3.0
         s.usdRate = max(2.0f, s.usdRate * 0.94f)
         s.eurRate = max(2.0f, s.eurRate * 0.94f)
-        s.inflationRate = max(2.0f, s.inflationRate - 1.2f)
+        val minInfByCorruption = 3.0f + (s.corruption * 0.35f)
+        s.inflationRate = max(minInfByCorruption, s.inflationRate - 1.2f)
         val msg = "НБУ продав $3 млрд із ЗВР: курс USD = ${String.format("%.2f", s.usdRate)}."
         s.addLog(msg)
         return msg
@@ -173,11 +172,22 @@ object EconomyEngine {
 
         val balance = s.monthlyIncome - s.monthlyExpenses
         s.treasuryBln += balance
-        if (balance < 0) s.inflationRate += (-balance * 0.35).toFloat()
-        else s.inflationRate = max(3.0f, s.inflationRate - 0.3f)
+
+        // Жёсткая связка коррупции и инфляции:
+        // При 60% коррупции минимальный порог инфляции = 3 + 60*0.35 = 24%, плюс ежемесячный разгон цен
+        val minInflationFloor = 3.0f + (s.corruption * 0.35f)
+        val corruptionInflationPush = if (s.corruption > 35f) (s.corruption - 35f) * 0.045f else 0f
+
+        if (balance < 0) {
+            s.inflationRate += (-balance * 0.35).toFloat() + corruptionInflationPush
+        } else {
+            s.inflationRate = max(minInflationFloor, s.inflationRate - 0.35f + corruptionInflationPush)
+        }
+        s.inflationRate = max(minInflationFloor, s.inflationRate)
 
         val fxPressure = if (s.fxReservesBln < 10.0) 1.03f else 1.005f
-        s.usdRate = (s.usdRate * fxPressure * (1f + s.inflationRate / 1800f)).coerceIn(2.0f, 500.0f)
+        val corruptionFxDrag = 1f + (s.corruption / 4000f)
+        s.usdRate = (s.usdRate * fxPressure * corruptionFxDrag * (1f + s.inflationRate / 1800f)).coerceIn(2.0f, 500.0f)
         s.eurRate = s.usdRate * 1.08f
 
         val maxPop = controlledRegions.sumOf { it.populationMln }.coerceAtLeast(12.0)
