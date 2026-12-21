@@ -1,238 +1,236 @@
 package com.tuman.parliament
 
-import android.app.AlertDialog
-import android.content.Context
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
-enum class MayorArchetype(val title: String) {
-    PRO_RUSSIAN("Проросійський"),
-    SOCIALIST("Соціаліст"),
-    ANTI_RUS_SOCIALIST("Соціаліст (антирашист)"),
-    DEMOCRAT("Демократ"),
-    LIBERAL("Ліберал"),
-    TECHNOCRAT("Технократ"),
-    NATIONALIST("Націоналіст / Ідеолог"),
-    RAT_TURNCOAT("«Криса» (перевзувається)")
-}
-
-data class MayorCandidate(
-    val id: String,
+data class MediaChannel(
+    val id: Int,
     val name: String,
-    var archetype: MayorArchetype,
-    val bioAndCases: String,
-    val isSecretlyCorrupt: Boolean,
-    var rating: Float,
-    var bribeReceivedBln: Double = 0.0
+    val minYear: Int,
+    val reachMult: Float,
+    val costBln: Double,
+    val baseCredibility: Float
 )
 
-object MayorCandidatesEngine {
-    private val regionalPools = mutableMapOf<Int, MutableList<MayorCandidate>>()
-    private val globallyAssignedRealNames = mutableSetOf<String>()
+enum class PropagandaNarrative(val title: String, val quoteTemplate: String) {
+    PRO_RUSSIAN_TRAITOR(
+        "🚨 «Агент Кремля! Він проросійський і продасть країну!»",
+        "УВАГА! %s працює на Кремль і готує здачу національних інтересів — не голосуйте за нього!"
+    ),
+    THIEF_CORRUPT(
+        "💰 «Увага! Це злодій і корупціонер, він краде ваші гроші!»",
+        "УВАГА! %s — злодій і корупціонер, який розкрадає бюджет і ваші податки!"
+    ),
+    SAVIOR_PROMO(
+        "🛡 «Міцний господарник! Захистить народ і підніме виплати!»",
+        "%s — єдиний державник, здатний навести лад, захистити людей і підняти економіку!"
+    )
+}
 
-    fun reset() {
-        regionalPools.clear()
-        globallyAssignedRealNames.clear()
-    }
+object MediaPropagandaEngine {
+    val channels = listOf(
+        MediaChannel(1, "1. Національне ТБ (УТ-1 / Єдиний марафон)", 2000, 1.35f, 4.0, 0.65f),
+        MediaChannel(2, "2. Олігархічні телеканали («1+1», «Інтер», «Україна»)", 2000, 1.50f, 6.0, 0.70f),
+        MediaChannel(3, "3. Газети, листівки та білборди в областях", 2000, 0.85f, 2.0, 0.55f),
+        MediaChannel(4, "4. Обласні ТРК та державне радіо", 2000, 0.90f, 2.5, 0.60f),
+        MediaChannel(5, "5. Інтернет-ЗМІ та новинні портали («УП», «Цензор»)", 2005, 1.15f, 3.0, 0.75f),
+        MediaChannel(6, "6. Соцмережі та ботоферми (Facebook / YouTube)", 2010, 1.25f, 3.5, 0.60f),
+        MediaChannel(7, "7. Анонімні Telegram-канали та інсайди", 2016, 1.40f, 4.5, 0.58f),
+        MediaChannel(8, "8. Лідери думок та політичні блогери", 2016, 1.10f, 3.0, 0.72f),
+        MediaChannel(9, "9. TikTok та вірусні короткі відео", 2020, 1.45f, 3.5, 0.52f),
+        MediaChannel(10, "10. Іномовлення та західні медіа (вплив на НАТО)", 2000, 1.00f, 5.0, 0.80f)
+    )
 
-    fun ensurePoolForRegion(reg: RegionInfo, s: GameState? = null): MutableList<MayorCandidate> {
-        return regionalPools.getOrPut(reg.id) {
-            generateRealCandidatesForRegion(reg, s)
+    var lastStatementLog: String = "Ефір спокійний: гучних інформаційних атак поки немає."
+
+    fun launchPlayerCampaignOnPresCandidate(
+        s: GameState,
+        channel: MediaChannel,
+        target: Candidate,
+        narrative: PropagandaNarrative
+    ): String {
+        if (s.isImprisoned) return "Ви у в'язниці!"
+        if (s.year < channel.minYear) return "Цей канал з'явиться лише у ${channel.minYear} році!"
+        if (s.treasuryBln < channel.costBln && s.personalShadowMoney < channel.costBln) {
+            return "Недостатньо коштів (потрібно ${channel.costBln} млрд)!"
         }
-    }
+        if (s.personalShadowMoney >= channel.costBln) s.personalShadowMoney -= channel.costBln
+        else s.treasuryBln -= channel.costBln
 
-    private fun cleanPersonName(raw: String): String =
-        raw.substringBefore(" / ").substringBefore("(").trim()
+        val speakerTrustMult = ((s.playerTrust - s.playerDistrust * 0.5f) / 60f).coerceIn(0.35f, 1.85f)
+        val cleanTargetName = target.name.substringBefore(" / ")
+        val isActuallyProRus = target.proRussiaVector >= 30
+        val isActuallyCorrupt = target.corruptionMod >= 1.15f || target.id == "yanukovych" || target.id == "medvedchuk"
+        var swing = 6.5f * channel.reachMult * channel.baseCredibility * speakerTrustMult
 
-    private fun isForbiddenPerson(name: String, s: GameState?): Boolean {
-        val clean = cleanPersonName(name)
-        if (globallyAssignedRealNames.contains(clean)) return true
-        if (s != null) {
-            if (cleanPersonName(s.currentPresident.name).equals(clean, ignoreCase = true)) return true
-            if (s.regions.any { cleanPersonName(it.mayor).equals(clean, ignoreCase = true) }) return true
-        }
-        return false
-    }
-
-    private fun generateRealCandidatesForRegion(reg: RegionInfo, s: GameState?): MutableList<MayorCandidate> {
-        val list = mutableListOf<MayorCandidate>()
-        val localNames = mutableSetOf<String>()
-
-        val currentMayorClean = cleanPersonName(reg.mayor)
-        val realMatch = MayorRealRoster.regionalRealFigures[reg.id]
-            ?.firstOrNull { cleanPersonName(it.first).equals(currentMayorClean, ignoreCase = true) }
-
-        list.add(
-            MayorCandidate(
-                id = "m_${reg.id}_0",
-                name = currentMayorClean,
-                archetype = realMatch?.second ?: MayorArchetype.TECHNOCRAT,
-                bioAndCases = realMatch?.third?.first ?: "Чинний міський голова та керівник обласного центру.",
-                isSecretlyCorrupt = realMatch?.third?.second ?: false,
-                rating = 26.0f
-            )
-        )
-        localNames.add(currentMayorClean)
-        globallyAssignedRealNames.add(currentMayorClean)
-
-        val regionalFigures = MayorRealRoster.regionalRealFigures[reg.id].orEmpty()
-        for ((rawName, arch, bioPair) in regionalFigures) {
-            val clean = cleanPersonName(rawName)
-            if (localNames.contains(clean) || isForbiddenPerson(clean, s)) continue
-
-            localNames.add(clean)
-            globallyAssignedRealNames.add(clean)
-            list.add(
-                MayorCandidate(
-                    id = "m_${reg.id}_${list.size}",
-                    name = clean,
-                    archetype = arch,
-                    bioAndCases = bioPair.first,
-                    isSecretlyCorrupt = bioPair.second,
-                    rating = (5.0f + Random.nextFloat() * 8.0f)
-                )
-            )
-        }
-
-        val shuffledNational = MayorRealRoster.nationalRealPoliticiansPool.shuffled()
-        for ((rawName, arch, bioPair) in shuffledNational) {
-            if (list.size >= 18) break
-            val clean = cleanPersonName(rawName)
-            if (localNames.contains(clean) || isForbiddenPerson(clean, s)) continue
-
-            localNames.add(clean)
-            globallyAssignedRealNames.add(clean)
-            list.add(
-                MayorCandidate(
-                    id = "m_${reg.id}_${list.size}",
-                    name = clean,
-                    archetype = arch,
-                    bioAndCases = bioPair.first,
-                    isSecretlyCorrupt = bioPair.second,
-                    rating = (2.0f + Random.nextFloat() * 5.0f)
-                )
-            )
-        }
-
-        normalizeRegionalRatings(list)
-        return list
-    }
-
-    private fun normalizeRegionalRatings(list: MutableList<MayorCandidate>) {
-        val sum = list.sumOf { it.rating.toDouble() }.toFloat()
-        if (sum > 0f) {
-            list.forEach { it.rating = (it.rating / sum) * 100f }
-        }
-    }
-
-    fun getNextMayorLeader(reg: RegionInfo, s: GameState? = null): MayorCandidate {
-        val pool = ensurePoolForRegion(reg, s)
-        val presClean = s?.let { cleanPersonName(it.currentPresident.name) }
-        return pool.filter { presClean == null || !cleanPersonName(it.name).equals(presClean, ignoreCase = true) }
-            .maxByOrNull { it.rating } ?: pool.first()
-    }
-
-    fun tickMonthlyRegionalPolitics(s: GameState) {
-        val presClean = cleanPersonName(s.currentPresident.name)
-        val activeMayorsElsewhere = mutableSetOf<String>()
-
-        for (reg in s.regions) {
-            val pool = ensurePoolForRegion(reg, s)
-
-            if (cleanPersonName(reg.mayor).equals(presClean, ignoreCase = true)) {
-                val replacement = getNextMayorLeader(reg, s)
-                reg.mayor = replacement.name
-                reg.mayorHistory.add(s.year to "${replacement.name} (в.о. після обрання мера Президентом)")
+        when (narrative) {
+            PropagandaNarrative.PRO_RUSSIAN_TRAITOR -> {
+                swing *= if (isActuallyProRus) 1.45f else 0.65f
+                target.popularity = max(0.5f, target.popularity - swing)
             }
-
-            val corruptOnes = pool.filter { it.isSecretlyCorrupt && it.rating > 0.2f }
-            val rats = pool.filter { it.archetype == MayorArchetype.RAT_TURNCOAT && it.rating > 0.2f }
-            if (corruptOnes.isNotEmpty() && rats.isNotEmpty() && Random.nextFloat() < 0.25f) {
-                val rat = rats.random()
-                rat.bribeReceivedBln += 1.5
-                rat.rating += 1.8f
-                rat.archetype = if (s.currentPresident.proRussiaVector >= 30) {
-                    MayorArchetype.PRO_RUSSIAN
+            PropagandaNarrative.THIEF_CORRUPT -> {
+                if (isActuallyCorrupt) {
+                    swing *= 1.65f
                 } else {
-                    listOf(MayorArchetype.DEMOCRAT, MayorArchetype.TECHNOCRAT, MayorArchetype.NATIONALIST).random()
+                    swing *= 0.60f
+                    s.playerDistrust = min(95f, s.playerDistrust + 2.5f)
                 }
+                target.popularity = max(0.5f, target.popularity - swing)
             }
-
-            val leader = getNextMayorLeader(reg, s)
-            if (leader.isSecretlyCorrupt && !reg.isOccupied) {
-                s.corruption = min(92f, s.corruption + 0.06f)
-                reg.loyalty = max(15, reg.loyalty - 1)
+            PropagandaNarrative.SAVIOR_PROMO -> {
+                target.popularity = min(85f, target.popularity + swing)
             }
+        }
 
-            repeat(3) {
-                val c = pool.random()
-                if (c.rating > 0f) {
-                    c.rating = (c.rating + (Random.nextFloat() * 1.6f - 0.7f)).coerceIn(0.2f, 45f)
+        if (channel.id == 10 && narrative == PropagandaNarrative.PRO_RUSSIAN_TRAITOR && isActuallyProRus) {
+            WorldRepository.countries.filter { it.isNato }.forEach {
+                it.relationToUkraine = min(100, it.relationToUkraine + 2)
+            }
+        }
+
+        PoliticsEngine.normalizePopularity(s)
+        val quote = String.format(narrative.quoteTemplate, cleanTargetName)
+        lastStatementLog = "📺 [${channel.name}] Ви заявили: «$quote» (вплив: ${String.format("%.1f", swing)}%)"
+        s.addLog(lastStatementLog)
+        return lastStatementLog
+    }
+
+    fun launchPlayerCampaignOnRegionMayor(
+        s: GameState,
+        channel: MediaChannel,
+        reg: RegionInfo,
+        narrative: PropagandaNarrative
+    ): String {
+        if (s.isImprisoned) return "Ви у в'язниці!"
+        if (s.year < channel.minYear) return "Цей канал з'явиться лише у ${channel.minYear} році!"
+        if (s.treasuryBln < channel.costBln && s.personalShadowMoney < channel.costBln) {
+            return "Недостатньо коштів (потрібно ${channel.costBln} млрд)!"
+        }
+        if (s.personalShadowMoney >= channel.costBln) s.personalShadowMoney -= channel.costBln
+        else s.treasuryBln -= channel.costBln
+
+        val speakerTrustMult = ((s.playerTrust - s.playerDistrust * 0.5f) / 60f).coerceIn(0.35f, 1.85f)
+        val delta = (10f * channel.reachMult * channel.baseCredibility * speakerTrustMult).toInt().coerceIn(3, 25)
+        when (narrative) {
+            PropagandaNarrative.PRO_RUSSIAN_TRAITOR, PropagandaNarrative.THIEF_CORRUPT ->
+                reg.loyalty = max(5, reg.loyalty - delta)
+            PropagandaNarrative.SAVIOR_PROMO ->
+                reg.loyalty = min(100, reg.loyalty + delta)
+        }
+
+        val quote = String.format(narrative.quoteTemplate, "мер ${reg.mayor} (${reg.name})")
+        lastStatementLog = "📺 [${channel.name}] Заява по регіону: «$quote» (лояльність регіону: ${reg.loyalty}%)"
+        s.addLog(lastStatementLog)
+        return lastStatementLog
+    }
+
+    fun tickAutonomousMediaSpeeches(s: GameState) {
+        if (Random.nextFloat() > 0.45f) return
+
+        val availableChannels = channels.filter { it.minYear <= s.year }
+        val channel = availableChannels.random()
+        if (Random.nextBoolean()) {
+            val speakerReg = s.regions.filter { !it.isOccupied }.randomOrNull() ?: return
+            val speakerTrust = (speakerReg.loyalty / 100f).coerceIn(0.25f, 1.35f)
+            val presidentName = s.currentPresident.name.substringBefore(" / ")
+            if (Random.nextFloat() < 0.55f) {
+                if (speakerReg.loyalty < 45) {
+                    val hit = 2.5f * speakerTrust * channel.baseCredibility
+                    s.presidentHatred = min(100f, s.presidentHatred + hit)
+                    lastStatementLog = "🎙 Мер ${speakerReg.mayor} (${speakerReg.name}, довіра ${speakerReg.loyalty}%) в ефірі ${channel.name}: «$presidentName краде гроші громад, не вірте владі!»"
+                    s.addLog(lastStatementLog)
+                } else if (speakerReg.loyalty > 75) {
+                    val heal = 2.0f * speakerTrust
+                    s.presidentHatred = max(0f, s.presidentHatred - heal)
+                    lastStatementLog = "🎙 Мер ${speakerReg.mayor} (${speakerReg.name}, довіра ${speakerReg.loyalty}%) підтримав курс Президента в ефірі ${channel.name}."
+                    s.addLog(lastStatementLog)
                 }
+            } else {
+                val targetReg = s.regions.filter { !it.isOccupied && it.id != speakerReg.id }.randomOrNull() ?: return
+                val damage = (6f * speakerTrust * channel.baseCredibility).toInt().coerceAtLeast(2)
+                targetReg.loyalty = max(5, targetReg.loyalty - damage)
+                lastStatementLog = "🎙 Мер ${speakerReg.mayor} (довіра ${speakerReg.loyalty}%): «Увага! Мер ${targetReg.mayor} (${targetReg.name}) — злодій і корупціонер, він розкрадає ваші гроші!»"
+                s.addLog(lastStatementLog)
             }
-            normalizeRegionalRatings(pool)
-
-            if (s.month == 10 && s.year % 5 == 0 && s.day == 1 && !reg.isOccupied) {
-                val winner = getNextMayorLeader(reg, s)
-                if (!cleanPersonName(winner.name).equals(cleanPersonName(reg.mayor), ignoreCase = true) &&
-                    !activeMayorsElsewhere.contains(cleanPersonName(winner.name))
-                ) {
-                    reg.mayor = winner.name
-                    reg.mayorHistory.add(s.year to "${winner.name} (${winner.archetype.title})")
-                }
+        } else {
+            val party = PartiesRepository.parties.filter { it.seats > 0 }.randomOrNull() ?: return
+            val deputyTrust = (party.seats / 120f).coerceIn(0.3f, 1.6f)
+            val target = s.candidates.filter { it.popularity > 2f }.randomOrNull() ?: return
+            val targetName = target.name.substringBefore(" / ")
+            val isProRussianSpeaker = party.id == "opzzh" || party.id == "pr" || party.id == "kpu"
+            val message = if (isProRussianSpeaker) {
+                "🏛 Депутат від «${party.shortName}» (вплив ${party.seats} мандатів) у ${channel.name}: «Увага! $targetName — злодій і корупціонер, він обкрадає народ!»"
+            } else {
+                "🏛 Депутат від «${party.shortName}» (вплив ${party.seats} мандатів) у ${channel.name}: «Увага! $targetName — проросійський агент, він продасть країну!»"
             }
-
-            activeMayorsElsewhere.add(cleanPersonName(reg.mayor))
+            target.popularity = max(0.5f, target.popularity - 3.5f * deputyTrust * channel.baseCredibility)
+            PoliticsEngine.normalizePopularity(s)
+            lastStatementLog = message
+            s.addLog(message)
         }
     }
 
-    fun showRegionalCandidatesDialog(ctx: Context, s: GameState, reg: RegionInfo, onUpdated: () -> Unit) {
-        val pool = ensurePoolForRegion(reg, s).sortedByDescending { it.rating }
-        val items = pool.mapIndexed { idx, c ->
-            "${idx + 1}. ${c.name} [${c.archetype.title}] — ${String.format("%.1f", c.rating)}%"
-        }.toTypedArray()
+    data class RegimeChangeCheck(
+        val canChange: Boolean,
+        val citizenTrustOk: Boolean,
+        val mayorsTrustOk: Boolean,
+        val radaVotesOk: Boolean,
+        val repressiveBudgetOk: Boolean,
+        val avgMayorLoyalty: Int,
+        val loyalRadaSeats: Int,
+        val repressiveSharePct: Float
+    )
 
-        AlertDialog.Builder(ctx)
-            .setTitle("🗳 Реальні кандидати області: ${reg.name}")
-            .setItems(items) { _, which ->
-                val chosen = pool[which]
-                val msg = "Ідеологія: ${chosen.archetype.title}\n" +
-                        "Рейтинг в області: ${String.format("%.1f", chosen.rating)}%\n\n" +
-                        "📋 ДОСЬЄ ТА КЕЙСИ:\n${chosen.bioAndCases}"
+    fun evaluatePresidentRegimeChange(s: GameState): RegimeChangeCheck {
+        val citizenTrustOk = s.presidentHatred < 22f
+        val controlledRegions = s.regions.filter { !it.isOccupied }
+        val avgMayorLoyalty = if (controlledRegions.isNotEmpty()) {
+            controlledRegions.map { it.loyalty }.average().toInt()
+        } else {
+            50
+        }
+        val mayorsTrustOk = avgMayorLoyalty >= 72
 
-                AlertDialog.Builder(ctx)
-                    .setTitle("Кандидат: ${chosen.name}")
-                    .setMessage(msg)
-                    .setPositiveButton("📣 Підтримати (-4 млрд)") { _, _ ->
-                        if (s.treasuryBln >= 4.0) {
-                            s.treasuryBln -= 4.0
-                            chosen.rating += 8.0f
-                            normalizeRegionalRatings(ensurePoolForRegion(reg, s))
-                            s.addLog("🗳 Місцеві вибори (${reg.name}): Ви підтримали ${chosen.name}!")
-                            onUpdated()
-                        }
-                    }
-                    .setNeutralButton("🕵️ Перевірка НАБУ (-3 млрд)") { _, _ ->
-                        if (s.treasuryBln >= 3.0) {
-                            s.treasuryBln -= 3.0
-                            val verdict = if (chosen.isSecretlyCorrupt) {
-                                chosen.rating = 0.2f
-                                normalizeRegionalRatings(ensurePoolForRegion(reg, s))
-                                s.corruption = max(5f, s.corruption - 1.5f)
-                                "🚨 НАБУ ВИКРИЛО КОРУПЦІОНЕРА! ${chosen.name} втягнутий у схеми — рейтинг обвалено!"
-                            } else {
-                                "✅ Перевірка НАБУ: ${chosen.name} чистий перед законом."
-                            }
-                            s.addLog(verdict)
-                            AlertDialog.Builder(ctx).setTitle("Вердикт НАБУ").setMessage(verdict).setPositiveButton("OK", null).show()
-                            onUpdated()
-                         }
-                    }
-                    .setNegativeButton("Назад", null)
-                    .show()
-            }
-            .setNegativeButton("Закрити", null)
-            .show()
+        val loyalSeats = PartiesRepository.parties.sumOf { party ->
+            val aligned = party.id == "sluga" || party.id == "pr" || party.id == "opzzh" ||
+                party.id == "es" || party.id == "batkivshchyna"
+            if (aligned) party.seats else party.seats / 3
+        }
+        val radaVotesOk = loyalSeats >= 260
+        val totalAllocation = s.budgetItems.sumOf { it.allocation.toDouble() }.toFloat().coerceAtLeast(1f)
+        val repressiveAllocation = s.budgetItems.filter { it.category == 1 }
+            .sumOf { it.allocation.toDouble() }.toFloat()
+        val repressiveSharePct = repressiveAllocation / totalAllocation * 100f
+        val repressiveBudgetOk = repressiveSharePct >= 40f
+
+        return RegimeChangeCheck(
+            canChange = citizenTrustOk && mayorsTrustOk && radaVotesOk && repressiveBudgetOk,
+            citizenTrustOk = citizenTrustOk,
+            mayorsTrustOk = mayorsTrustOk,
+            radaVotesOk = radaVotesOk,
+            repressiveBudgetOk = repressiveBudgetOk,
+            avgMayorLoyalty = avgMayorLoyalty,
+            loyalRadaSeats = loyalSeats,
+            repressiveSharePct = repressiveSharePct
+        )
+    }
+
+    fun attemptPresidentRegimeChange(s: GameState): String {
+        val check = evaluatePresidentRegimeChange(s)
+        val presidentName = s.currentPresident.name.substringBefore(" / ")
+        if (!check.canChange) {
+            s.presidentHatred = min(100f, s.presidentHatred + 18f)
+            val message = "❌ СПРОБА УЗУРПАЦІЇ ПРОВАЛИЛАСЯ! $presidentName не виконав умови зміни строю (потрібні: довіра громадян, мери >=72%, Рада >=260 і >=40% бюджету на репресивний апарат). Ненависть +18%!"
+            s.addLog(message)
+            return message
+        }
+
+        s.currentPresident = s.currentPresident.copy(authoritarianism = 92)
+        s.daysUntilPresElection = 360 * 15
+        s.regimeName = "Жорстка президентська автократія (узурпація)"
+        val message = "👑 ЗМІНА ДЕРЖАВНОГО СТРОЮ! Спираючись на довіру громадян, мерів (${check.avgMayorLoyalty}%), Раду (${check.loyalRadaSeats} гол.) та 40%+ бюджету на силовий апарат, $presidentName встановив автократію!"
+        s.addLog(message)
+        return message
     }
 }

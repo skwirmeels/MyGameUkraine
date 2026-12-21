@@ -9,7 +9,7 @@ data class RegionInfo(
     val id: Int,
     val name: String,
     var mayor: String,
-    val mayorHistory: List<Triple<Int, String, String>>,
+    var mayorHistory: List<Triple<Int, String, String>>,
     val populationMln: Double,
     val monthlyIncomeBln: Double,
     val monthlyExpenseBln: Double,
