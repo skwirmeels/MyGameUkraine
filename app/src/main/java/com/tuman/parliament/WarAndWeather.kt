@@ -5,13 +5,6 @@ import kotlin.math.min
 import kotlin.random.Random
 
 object WarAndWeather {
-    fun toggleWpackage com.tuman.parliament
-
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.random.Random
-
-object WarAndWeather {
     fun toggleWarPeace(s: GameState) {
         LegislativePipeline.requestMartialLawVote(s)
     }
@@ -25,7 +18,6 @@ object WarAndWeather {
             WorldRepository.reset()
             LegislativePipeline.reset()
             EventsRepository.reset()
-            MayorCandidatesEngine.reset()
             PoliticsEngine.populismFatigue = 0f
             PoliticsEngine.pendingPopulismInflation = 0f
             PoliticsEngine.syncCandidatesForEra(s)
@@ -49,7 +41,6 @@ object WarAndWeather {
             EconomyEngine.processMonthly(s)
             WorldRepository.tickWorldMonthly(s)
             DemographicsAndLife.processMonthlyDemographics(s)
-            MayorCandidatesEngine.tickMonthlyRegionalPolitics(s)
             MediaPropagandaEngine.tickAutonomousMediaSpeeches(s)
 
             if (s.currentPresident.proRussiaVector < 15 && !s.isAtWar) {
@@ -216,67 +207,7 @@ object WarAndWeather {
         val uavBonus = s.industries[0].count * uavPowerPerFactory
         val milBonus = s.industries[1].count * 0.08f
         val foreignWeaponsBonus = WorldRepository.getTotalGroundWeaponsBonus()
- = totalAaDivisions * 0.04f * aaTechMult
-val natoSupportBonus = if (WorldRepository.ukraineInNato) 0.65f else 0f
-val playerPower = (defenseAvg / 100f + uavBonus + milBonus + foreignWeaponsBonus + aaShieldBonus + natoSupportBonus) *
-s.currentPresident.frontMod * (1f - s.corruption / 160f) * (1f - min(0.6f, sabotageCount * 0.05f))
-val natoEnemyCount = WorldRepository.countries.count { it.isAtWarWithUkraine }
-val enemyPower = 0.90f + (natoEnemyCount * 0.35f)
-repeat(25) {
-val x = Random.nextInt(27, s.mapW - 2)
-val y = Random.nextInt(14, 86)
-val idx = y * s.mapW + x
-val owner = s.ownerGrid[idx]
-if (owner == 1.toByte() || owner == 2.toByte()) {
-val nIdx = (y + Random.nextInt(-1, 2)) * s.mapW + (x + Random.nextInt(-1, 2))
-val neighbor = s.ownerGrid[nIdx]
-if (owner == 1.toByte() && neighbor == 2.toByte() && Random.nextFloat() * (playerPower + enemyPower) < playerPower * 0.55f) {
-s.ownerGrid[nIdx] = 1
-} else if (owner == 2.toByte() && neighbor == 1.toByte()) {
-val regId = s.regionGrid[nIdx].toInt()
-val regAa = if (regId in 1..s.regions.size) s.regions[regId - 1].airDefenseBatteries else 0
-val aaDeflect = (regAa * 0.08f * aaTechMult).coerceAtMost(0.65f)
-if (Random.nextFloat() > aaDeflect && Random.nextFloat() * (playerPower + enemyPower) < enemyPower * 0.52f) {
-s.ownerGrid[nIdx] = 2
-}
-}
-}
-}
-}
-}owerPerFactory
-        val milBonus = s.industries[1].count * 0.08f
-        val foreignWeaponsBonus = WorldRepository.getTotalGroundWeaponsBonus()
-val (_, aaTechMult) = RegionsRepository.getAirDefenseTechEra(s.year)
-val totalAaDivisions = s.regions.filter { !it.isOccupied }.sumOf { it.airDefenseBatteries }
-val aaShieldBonus = totalAaDivisions * 0.04f * aaTechMult
-val natoSupportBonus = if (WorldRepository.ukraineInNato) 0.65f else 0f
-val playerPower = (defenseAvg / 100f + uavBonus + milBonus + foreignWeaponsBonus + aaShieldBonus + natoSupportBonus) *
-s.currentPresident.frontMod * (1f - s.corruption / 160f) * (1f - min(0.6f, sabotageCount * 0.05f))
-val natoEnemyCount = WorldRepository.countries.count { it.isAtWarWithUkraine }
-val enemyPower = 0.90f + (natoEnemyCount * 0.35f)
-repeat(25) {
-val x = Random.nextInt(27, s.mapW - 2)
-val y = Random.nextInt(14, 86)
-val idx = y * s.mapW + x
-val owner = s.ownerGrid[idx]
-if (owner == 1.toByte() || owner == 2.toByte()) {
-val nIdx = (y + Random.nextInt(-1, 2)) * s.mapW + (x + Random.nextInt(-1, 2))
-val neighbor = s.ownerGrid[nIdx]
-if (owner == 1.toByte() && neighbor == 2.toByte() && Random.nextFloat() * (playerPower + enemyPower) < playerPower * 0.55f) {
-s.ownerGrid[nIdx] = 1
-} else if (owner == 2.toByte() && neighbor == 1.toByte()) {
-val regId = s.regionGrid[nIdx].toInt()
-val regAa = if (regId in 1..s.regions.size) s.regions[regId - 1].airDefenseBatteries else 0
-val aaDeflect = (regAa * 0.08f * aaTechMult).coerceAtMost(0.65f)
-if (Random.nextFloat() > aaDeflect && Random.nextFloat() * (playerPower + enemyPower) < enemyPower * 0.52f) {
-s.ownerGrid[nIdx] = 2
-}
-}
-}
-}
-}
-}
-val (_, aaTechMult) = RegionsRepository.getAirDefenseTechEra(s.year)
+        val (_, aaTechMult) = RegionsRepository.getAirDefenseTechEra(s.year)
 val totalAaDivisions = s.regions.filter { !it.isOccupied }.sumOf { it.airDefenseBatteries }
 val aaShieldBonus = totalAaDivisions * 0.04f * aaTechMult
 val natoSupportBonus = if (WorldRepository.ukraineInNato) 0.65f else 0f
