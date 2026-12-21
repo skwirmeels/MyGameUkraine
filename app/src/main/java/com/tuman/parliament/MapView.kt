@@ -132,7 +132,7 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 val r = (pixel shr 16) and 0xFF
                 val g = (pixel shr 8) and 0xFF
                 val b = pixel and 0xFF
-                return (r + g + b) < 420
+                return (r + g + b) < 340
             }
 
             for (i in pixels.indices) {
@@ -204,7 +204,7 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 }
             }
 
-            // 1. Все 25 регионов Украины заливаются первыми строго по своим чёрным границам (kind = 2)
+            // 1. Все 25 регионов Украины заливаются первыми строго по своим чёрным границам
             for (reg in s.regions) {
                 val color = when {
                     reg.id == selId -> Color.parseColor("#FACC15")
@@ -217,7 +217,7 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 }
             }
 
-            // 2. Чёрное, Азовское и соседние моря (kind = 1, не заходят на Украину!)
+            // 2. Чёрное, Азовское и соседние моря
             val seaColor = Color.parseColor("#0284C7")
             val seaSeeds = listOf(
                 0.48f to 0.70f, 0.62f to 0.71f, 0.72f to 0.67f,
@@ -253,9 +253,8 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                     val ny = y.toFloat() / h
 
                     val neighborColor = when {
-                        ny > 0.77f && nx > 0.40f -> turkeyColor
-                        ny in 0.66f..0.82f && nx > 0.75f -> caucasusColor
-Используйте код с осторожностью.
+ny > 0.77f && nx > 0.40f -> turkeyColor
+ny in 0.66f..0.82f && nx > 0.75f -> caucasusColor
 nx in 0.28f..0.52f && ny in 0.08f..0.26f -> byColor
 nx < 0.44f -> euColor
 else -> ruColor
@@ -301,9 +300,9 @@ canvas.drawText("РФ", mapWpx * 0.80f, mapHpx * 0.28f, countryLabelPaint)
 for (reg in s.regions) {
 val rx = reg.normX * mapWpx
 val ry = reg.normY * mapHpx
-if (reg.oilReservesMlnBarrels > 0.0 || reg.gasReservesBcm > 0.0 ||
+val hasRes = reg.oilReservesMlnBarrels > 0.0 || reg.gasReservesBcm > 0.0 ||
 reg.offshoreOilReservesMlnBarrels > 0.0 || reg.offshoreGasReservesBcm > 0.0
-) {
+if (hasRes) {
 canvas.drawText("⛽", rx, ry - 20f, aaBadgePaint)
 }
 if (reg.refineryCount > 0) {
@@ -367,10 +366,12 @@ val exp = if (reg.isOccupied) 0.0 else reg.monthlyExpenseBln
 canvas.drawText("Бюджет: +${String.format("%.2f", inc)} / -${String.format("%.2f", exp)} млрд/міс", x, y, cardTextPaint)
 y += 34f
 cardTextPaint.textSize = 20f
+val totalOil = reg.oilReservesMlnBarrels + reg.offshoreOilReservesMlnBarrels
+val totalGas = reg.gasReservesBcm + reg.offshoreGasReservesBcm
 canvas.drawText(
-"Нафта: ${String.format("%.1f", reg.oilReservesMlnBarrels + reg.offshoreOilReservesMlnBarrels)} млн бар. | " +
-"Газ: ${String.format("%.0f", reg.gasReservesBcm + reg.offshoreGasReservesBcm)} млрд м³ | " +
-"Житло: ${String.format("%.2f", reg.housingUnitsMln)} млн квартир",
+"Нафта: ${String.format("%.1f", totalOil)} млн бар. | " +
+"Газ: ${String.format("%.0f", totalGas)} млрд м³ | " +
+"Житло: ${String.format("%.2f", reg.housingUnitsMln)} млн кв.",
 x, y, cardTextPaint
 )
 cardTextPaint.textSize = 25f
