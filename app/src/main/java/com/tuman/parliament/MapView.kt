@@ -204,11 +204,23 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 }
             }
 
-            // 1. Чёрное, Азовское и соседние моря
+            // 1. Все 25 регионов Украины (включая Одессу, Запорожье и весь Крым)
+            for (reg in s.regions) {
+                val color = when {
+                    reg.id == selId -> Color.parseColor("#FACC15")
+                    reg.isOccupied -> Color.parseColor("#DC2626")
+                    else -> Color.parseColor("#2563EB")
+                }
+                floodFill(reg.normX, reg.normY, color, alpha = 0.58f, kind = 2)
+                for ((ex, ey) in reg.extraSeeds) {
+                    floodFill(ex, ey, color, alpha = 0.58f, kind = 2)
+                }
+            }
+
+            // 2. Моря: раскрашиваем только незанятые области вне сетки Украины
             val seaColor = Color.parseColor("#0284C7")
             val seaSeeds = listOf(
                 0.48f to 0.70f, 0.62f to 0.71f, 0.72f to 0.67f,
-                0.645f to 0.595f, 0.625f to 0.615f,
                 0.16f to 0.08f, 0.12f to 0.72f, 0.34f to 0.88f,
                 0.96f to 0.75f
             )
@@ -216,20 +228,48 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 floodFill(sx, sy, seaColor, alpha = 0.72f, kind = 1)
             }
 
-            // 2. Все 25 регионов Украины (включая Одессу, Запорожье и весь Крым)
-            for (reg in s.regions) {
-                val color = when {
-                    reg.id == selId -> Color.parseColor("#FACC15")
-                    reg.isOccupied -> Color.parseColor("#DC2626")
-                    else -> Color.parseColor("#2563EB")
-                }
-                floodFill(reg.normX, reg.normY, color, alpha = 0.58f, kind = 2, allowedKinds = intArrayOf(0, 1))
-                for ((ex, ey) in reg.extraSeeds) {
-                    floodFill(ex, ey, color, alpha = 0.58f, kind = 2, allowedKinds = intArrayOf(0, 1))
+            // 3. Точная сетка Украины перекрывает возможные потеки заливки
+            for (gy in 0 until s.mapH) {
+                for (gx in 0 until s.mapW) {
+                    val owner = s.ownerGrid[gy * s.mapW + gx].toInt()
+                    if (owner != 1 && owner != 2) continue
+
+                    val regId = s.regionGrid[gy * s.mapW + gx].toInt()
+                    val reg = s.regions.firstOrNull { it.id == regId } ?: continue
+                    val color = when {
+                        reg.id == selId -> Color.parseColor("#FACC15")
+                        reg.isOccupied || owner == 2 -> Color.parseColor("#DC2626")
+                        else -> Color.parseColor("#2563EB")
+                    }
+                    val tr = (color shr 16) and 0xFF
+                    val tg = (color shr 8) and 0xFF
+                    val tb = color and 0xFF
+                    val left = (gx.toFloat() / s.mapW * w).toInt()
+                    val right = (((gx + 1).toFloat() / s.mapW * w).toInt()).coerceAtMost(w)
+                    val top = (gy.toFloat() / s.mapH * h).toInt()
+                    val bottom = (((gy + 1).toFloat() / s.mapH * h).toInt()).coerceAtMost(h)
+
+                    for (py in top until bottom) {
+                        var pi = py * w + left
+                        for (px in left until right) {
+                            if (!borderMask[pi]) {
+                                val orig = pixels[pi]
+                                val or = (orig shr 16) and 0xFF
+                                val og = (orig shr 8) and 0xFF
+                                val ob = orig and 0xFF
+                                val nr = (or * 0.42f + tr * 0.58f).toInt()
+                                val ng = (og * 0.42f + tg * 0.58f).toInt()
+                                val nb = (ob * 0.42f + tb * 0.58f).toInt()
+                                pixels[pi] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+                                claimKind[pi] = 2
+                            }
+                            pi++
+                        }
+                    }
                 }
             }
 
-            // 3. Соседи: ЕС/Молдова, Беларусь, РФ, Турция, Кавказ
+            // 4. Соседи: ЕС/Молдова, Беларусь, РФ, Турция, Кавказ
             val euColor = Color.parseColor("#16A34A")
             val byColor = Color.parseColor("#7C3AED")
             val ruColor = Color.parseColor("#B91C1C")
