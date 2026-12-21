@@ -2,13 +2,13 @@ package com.tuman.parliament
 
 import android.content.Context
 import android.media.MediaPlayer
+import kotlin.random.Random
 
 object SoundManager {
     private var mediaPlayer: MediaPlayer? = null
     private var appContext: Context? = null
-    private var currentTrackResId: Int = 0
-    private var peaceIndex = 1
-    private var warIndex = 1
+    private var lastPeaceTrack = 0
+    private var lastWarTrack = 0
 
     var isMuted: Boolean = false
         set(value) {
@@ -44,28 +44,26 @@ object SoundManager {
         playNextTrack(ctx.applicationContext)
     }
 
-    private fun findTrackResId(ctx: Context, prefix: String, index: Int): Int {
-        return ctx.resources.getIdentifier("${prefix}_$index", "raw", ctx.packageName)
+    private fun pickNextIndex(isWar: Boolean): Int {
+        val last = if (isWar) lastWarTrack else lastPeaceTrack
+        var next = Random.nextInt(1, 6) // От 1 до 5
+        if (next == last) {
+            next = (next % 5) + 1
+        }
+        if (isWar) lastWarTrack = next else lastPeaceTrack = next
+        return next
     }
 
     private fun playNextTrack(ctx: Context) {
         if (isMuted) return
         val prefix = if (isWarMode) "music_war" else "music_peace"
-        var idx = if (isWarMode) warIndex else peaceIndex
+        val idx = pickNextIndex(isWarMode)
 
-        var resId = findTrackResId(ctx, prefix, idx)
-        if (resId == 0 && idx > 1) {
-            idx = 1
-            resId = findTrackResId(ctx, prefix, 1)
-        }
-        // Если для войны трек ещё не загружен — играем мирный трек
-        if (resId == 0 && isWarMode) {
-            resId = findTrackResId(ctx, "music_peace", 1)
+        var resId = ctx.resources.getIdentifier("${prefix}_$idx", "raw", ctx.packageName)
+        if (resId == 0) {
+            resId = ctx.resources.getIdentifier("${prefix}_1", "raw", ctx.packageName)
         }
         if (resId == 0) return
-
-        if (isWarMode) warIndex = idx + 1 else peaceIndex = idx + 1
-        currentTrackResId = resId
 
         releasePlayer()
         runCatching {
