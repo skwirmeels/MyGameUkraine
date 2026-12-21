@@ -160,9 +160,9 @@ object MediaPropagandaEngine {
             val targetName = target.name.substringBefore(" / ")
             val isProRussianSpeaker = party.id == "opzzh" || party.id == "pr" || party.id == "kpu"
             val message = if (isProRussianSpeaker) {
-                "🏛 Депутат від «${party.shortName}» (вплив ${party.seats} мандатів) у ${channel.name}: «Увага! $targetName — злодій і корупціонер, він обкрадає народ!»"
+                "🏛 Депутат від «${party.name}» (вплив ${party.seats} мандатів) у ${channel.name}: «Увага! $targetName — злодій і корупціонер, він обкрадає народ!»"
             } else {
-                "🏛 Депутат від «${party.shortName}» (вплив ${party.seats} мандатів) у ${channel.name}: «Увага! $targetName — проросійський агент, він продасть країну!»"
+                "🏛 Депутат від «${party.name}» (вплив ${party.seats} мандатів) у ${channel.name}: «Увага! $targetName — проросійський агент, він продасть країну!»"
             }
             target.popularity = max(0.5f, target.popularity - 3.5f * deputyTrust * channel.baseCredibility)
             PoliticsEngine.normalizePopularity(s)
