@@ -228,18 +228,27 @@ class MapView(context: Context, private val s: GameState) : View(context) {
             for ((sx, sy) in seaSeeds) {
                 floodFill(sx, sy, seaColor, alpha = 0.72f, kind = 1)
             }
-
-            // 3. Соседи: сначала точечно все области Беларуси, затем ЕС/Молдова, Турция, Кавказ и РФ
+            
+            // 3. Соседи: сначала точечно все области Беларуси и Калининград РФ, затем ЕС/Молдова, Турция, Кавказ и РФ
             val euColor = Color.parseColor("#16A34A")
             val byColor = Color.parseColor("#7C3AED")
             val ruColor = Color.parseColor("#B91C1C")
             val turkeyColor = Color.parseColor("#D97706")
             val caucasusColor = Color.parseColor("#0D9488")
 
+            // Калининградская область РФ (анклав на Балтике)
+            val kaliningradSeeds = listOf(
+                0.205f to 0.115f, 0.225f to 0.120f
+            )
+            for ((kx, ky) in kaliningradSeeds) {
+                floodFill(kx, ky, ruColor, alpha = 0.50f, kind = 3)
+            }
+
+            // Все 6 областей Беларуси (включая северо-восток: Витебск и Могилёв)
             val belarusSeeds = listOf(
-                0.35f to 0.14f, 0.43f to 0.14f, 0.49f to 0.15f,
-                0.36f to 0.21f, 0.44f to 0.21f, 0.50f to 0.22f,
-                0.40f to 0.18f
+                0.34f to 0.14f, 0.42f to 0.13f, 0.48f to 0.13f,
+                0.35f to 0.21f, 0.43f to 0.21f, 0.49f to 0.21f,
+                0.40f to 0.17f
             )
             for ((bx, by) in belarusSeeds) {
                 floodFill(bx, by, byColor, alpha = 0.54f, kind = 3)
@@ -253,15 +262,15 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                     val ny = y.toFloat() / h
 
                     val neighborColor = when {
-ny > 0.77f && nx > 0.40f -> turkeyColor
-ny in 0.66f..0.82f && nx > 0.75f -> caucasusColor
-nx in 0.28f..0.52f && ny in 0.08f..0.26f -> byColor
-nx < 0.44f -> euColor
-else -> ruColor
-}
-floodFill(nx, ny, neighborColor, alpha = 0.50f, kind = 3)
-}
-}
+                        ny > 0.77f && nx > 0.40f -> turkeyColor
+                        ny in 0.66f..0.82f && nx > 0.75f -> caucasusColor
+                        nx in 0.27f..0.51f && ny in 0.09f..0.26f -> byColor
+                        nx < 0.45f -> euColor
+                        else -> ruColor
+                    }
+                    floodFill(nx, ny, neighborColor, alpha = 0.50f, kind = 3)
+                }
+            }         
 bmp.setPixels(pixels, 0, w, 0, 0, w, h)
 paintedMap?.recycle()
 paintedMap = bmp
