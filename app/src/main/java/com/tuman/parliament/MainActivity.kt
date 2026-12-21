@@ -9,6 +9,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
@@ -25,8 +26,16 @@ class MainActivity : AppCompatActivity() {
         override fun run() {
             if (state.speed > 0 && !state.isGameOver) {
                 repeat(state.speed) { WarAndWeather.tickDay(state) }
+                SoundManager.isWarMode = state.isAtWar
                 updateStatusBar()
                 if (currentTab == 0) mapView.invalidate()
+
+                EventsRepository.showPendingEventDialogIfNeeded(this@MainActivity, state) {
+                    updateStatusBar()
+                    mapView.invalidate()
+                    switchTab(currentTab)
+                }
+
                 if (state.isGameOver && !gameOverShown) {
                     gameOverShown = true
                     mapView.invalidate()
@@ -56,29 +65,43 @@ class MainActivity : AppCompatActivity() {
         val controlBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#172033"))
-            setPadding(8, 6, 8, 6)
+            setPadding(6, 6, 6, 6)
         }
-        listOf("⏸ Пауза" to 0, "▶ x1" to 1, "⏩ x3" to 3).forEach { (label, spd) ->
+        listOf("⏸" to 0, "▶ x1" to 1, "⏩ x3" to 3).forEach { (label, spd) ->
             controlBar.addView(Button(this).apply {
                 text = label
                 textSize = 10f
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.85f)
                 setOnClickListener { if (!state.isGameOver) { state.speed = spd; updateStatusBar() } }
             })
         }
         controlBar.addView(Button(this).apply {
+            text = "🔊"
+            textSize = 11f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.7f)
+            setOnClickListener {
+                SoundManager.isMuted = !SoundManager.isMuted
+                text = if (SoundManager.isMuted) "🔇" else "🔊"
+            }
+        })
+        controlBar.addView(Button(this).apply {
             text = "🌍 Світ/НАТО"
-            textSize = 10f
+            textSize = 9.5f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f)
             setOnClickListener {
                 UiTabsPart2.showWorldAndNatoDialog(this@MainActivity, state, { updateStatusBar() }, { switchTab(currentTab) })
             }
         })
         controlBar.addView(Button(this).apply {
-            text = "⚔️ Війна/Мир"
-            textSize = 10f
+            text = "⚔️ Воєн. стан"
+            textSize = 9.5f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f)
-            setOnClickListener { WarAndWeather.toggleWarPeace(state); updateStatusBar(); switchTab(currentTab) }
+            setOnClickListener {
+                val res = LegislativePipeline.requestMartialLawVote(state)
+                Toast.makeText(this@MainActivity, res, Toast.LENGTH_LONG).show()
+                updateStatusBar()
+                switchTab(currentTab)
+            }
         })
         root.addView(controlBar)
 
@@ -106,7 +129,18 @@ class MainActivity : AppCompatActivity() {
         refreshNavLabels()
         updateStatusBar()
         switchTab(0)
+        SoundManager.start()
         handler.post(gameLoop)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        SoundManager.start()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        SoundManager.stop()
     }
 
     private fun refreshNavLabels() {
@@ -126,7 +160,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateStatusBar() {
         val natoTag = if (WorldRepository.ukraineInNato) " | 🌐 НАТО" else ""
-        val warTxt = if (state.isAtWar) "⚔️ ВІЙНА (Вибори заморожено)" else "🕊 МИР (Вибори: ${state.daysUntilPresElection} дн.)"
+        val warTxt = if (state.isAtWar) "⚔️ ВОЄННИЙ СТАН (Вибори заморожено)" else "🕊 МИР (Вибори: ${state.daysUntilPresElection} дн.)"
         val roleTxt = when {
             state.isImprisoned -> "🔒 У В'ЯЗНИЦІ (${state.prisonDaysLeft} дн.)"
             state.isInRada -> "🏛 Депутат Ради"
@@ -160,6 +194,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        SoundManager.stop()
         handler.removeCallbacks(gameLoop)
     }
 }
