@@ -47,8 +47,8 @@ class MainActivity : AppCompatActivity() {
 
         statusText = TextView(this).apply {
             setTextColor(Color.WHITE)
-            textSize = 11f
-            setPadding(20, 14, 20, 14)
+            textSize = 10.5f
+            setPadding(18, 12, 18, 12)
             setBackgroundColor(Color.parseColor("#1E293B"))
         }
         root.addView(statusText)
@@ -67,9 +67,17 @@ class MainActivity : AppCompatActivity() {
             })
         }
         controlBar.addView(Button(this).apply {
-            text = "⚔️ Війна / Мир"
+            text = "🌍 Світ/НАТО"
             textSize = 10f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f)
+            setOnClickListener {
+                UiTabsPart2.showWorldAndNatoDialog(this@MainActivity, state, { updateStatusBar() }, { switchTab(currentTab) })
+            }
+        })
+        controlBar.addView(Button(this).apply {
+            text = "⚔️ Війна/Мир"
+            textSize = 10f
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.2f)
             setOnClickListener { WarAndWeather.toggleWarPeace(state); updateStatusBar(); switchTab(currentTab) }
         })
         root.addView(controlBar)
@@ -117,6 +125,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateStatusBar() {
+        val natoTag = if (WorldRepository.ukraineInNato) " | 🌐 НАТО" else ""
         val warTxt = if (state.isAtWar) "⚔️ ВІЙНА (Вибори заморожено)" else "🕊 МИР (Вибори: ${state.daysUntilPresElection} дн.)"
         val roleTxt = when {
             state.isImprisoned -> "🔒 У В'ЯЗНИЦІ (${state.prisonDaysLeft} дн.)"
@@ -128,10 +137,10 @@ class MainActivity : AppCompatActivity() {
             "\n⚠️ РИЗИК ЗДАЧІ КРАЇНИ ПРЕЗИДЕНТОМ: ${state.capitulationProgress.toInt()}%!" else ""
 
         statusText.text =
-            "${state.day}.${state.month}.${state.year} | $warTxt | $roleTxt\n" +
+            "${state.day}.${state.month}.${state.year} | $warTxt | $roleTxt$natoTag\n" +
             "През: $presCleanName | Лад: ${state.regimeName}\n" +
             "Нас: ${String.format("%.2f", state.populationMln)} млн | Поза політикою: ${state.apoliticalRate.toInt()}% | Погода: ${state.weatherStatus}\n" +
-            "Казна: ${String.format("%.1f", state.treasuryBln)} млрд | ЗВР: $${String.format("%.1f", state.fxReservesBln)}B | USD: ${String.format("%.2f", state.usdRate)} | EUR: ${String.format("%.2f", state.eurRate)} | Інфл: ${String.format("%.1f", state.inflationRate)}%\n" +
+            "Казна: ${String.format("%.1f", state.treasuryBln)} млрд | ЗВР: $${String.format("%.1f", state.fxReservesBln)}B | USD: ${String.format("%.2f", state.usdRate)} | EUR: ${String.format("%.2f", state.eurRate)} | Золото: $${WorldRepository.goldPriceUsd.toInt()} | 1₴=${String.format("%.1f", WorldRepository.rubPerUah)}₽ | Інфл: ${String.format("%.1f", state.inflationRate)}%\n" +
             "Корупція: ${state.corruption.toInt()}% | Ненависть: ${state.presidentHatred.toInt()}% | Еко/Рад: ${state.pollutionLevel.toInt()}%/${state.radiationLevel.toInt()}% | Довіра/Недов: ${state.playerTrust.toInt()}%/${state.playerDistrust.toInt()}%$capWarn"
     }
 
