@@ -240,7 +240,40 @@ OligarchsRepository.clans.forEach { it.loyaltyToPlayer = min(100, it.loyaltyToPl
 else -> null
 }
 }
-// 2. Генератор 200+ уникальных процедурных событий (220 уникальных комбинаций)
+
+    fun applyHistoricalMilestones(s: GameState, defenseAvg: Float) {
+        if (s.year == 2014 && s.month == 2 && !s.event2014Triggered) {
+            s.event2014Triggered = true
+            if (s.currentPresident.proRussiaVector >= 35) {
+                s.addLog("2014 рік: Через проросійський курс президента РФ не вторгається, але корупція та залежність від Кремля зростають.")
+            } else if (s.currentPresident.id == "yanukovych" && (s.corruption > 45f || defenseAvg < 115f)) {
+                s.presidentHatred = 95f
+                for (y in 72..84) for (x in 74..93) {
+                    if (s.ownerGrid[y * s.mapW + x] == 1.toByte()) s.ownerGrid[y * s.mapW + x] = 2
+                }
+                for (y in 47..64) for (x in 96..116) {
+                    if (s.ownerGrid[y * s.mapW + x] == 1.toByte()) s.ownerGrid[y * s.mapW + x] = 2
+                }
+                s.addLog("КРИЗА 2014: Революція та гібридна окупація Криму й частини Донбасу!")
+            } else {
+                s.addLog("2014 рік: Завдяки сильним інститутам країна уникнула окупації Криму та Донбасу!")
+            }
+        }
+
+        if (s.year == 2022 && s.month == 2 && !s.event2022Triggered) {
+            s.event2022Triggered = true
+            if (s.currentPresident.proRussiaVector >= 35) {
+                s.addLog("2022 рік: Проросійський президент утримав РФ від вторгнення, але країна застрягла в корупції (+20%) та поза НАТО.")
+            } else if (defenseAvg < 135f) {
+                s.isAtWar = true
+                s.addLog("2022 РІК: Повномасштабне вторгнення! Воєнний стан, вибори заморожено.")
+            } else {
+                s.addLog("2022 рік: Потужна армія та ПВО стримали агресора — повномасштабної війни не сталося!")
+            }
+        }
+    }
+
+// 2. Генератор 200 уникальных процедурных событий
 fun buildAllProceduralEvents(): List<GameEvent> {
 val list = mutableListOf<GameEvent>()
 var idx = 1

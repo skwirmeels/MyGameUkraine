@@ -270,7 +270,7 @@ Triple("Роман Насіров", MayorArchetype.RAT_TURNCOAT, "Екс-гол�
 Triple("Микола Мартиненко", MayorArchetype.RAT_TURNCOAT, "Впливовий нардеп, фігурант справ НАБУ та швейцарського суду щодо «Енергоатому»." to true),
 Triple("Олександр Онищенко", MayorArchetype.RAT_TURNCOAT, "Екс-нардеп та бізнесмен, фігурант «газової справи» НАБУ." to true),
 Triple("Павло Лазаренко", MayorArchetype.RAT_TURNCOAT, "Екс-прем'єр України (1996–1997), засуджений у США за відмивання коштів." to true),
-Triple("Юрій Єхануров", MayorArchepe.TECHNOCRAT, "Прем'єр-міністр України (2005–2006) та екс-міністр оборони." to false),
+Triple("Юрій Єхануров", MayorArchetype.TECHNOCRAT, "Прем'єр-міністр України (2005–2006) та екс-міністр оборони." to false),
             Triple("Ірина Геращенко", MayorArchetype.DEMOCRAT, "Уповноважена Президента з мирного врегулювання на Донбасі та співголова фракції ЄС." to false),
             Triple("Артур Герасимов", MayorArchetype.TECHNOCRAT, "Співголова фракції «Європейська Солідарність» у Верховній Раді." to false),
             Triple("Віталій Кличко", MayorArchetype.DEMOCRAT, "Міський голова Києва з 2014 року, очільник Асоціації міст України та лідер партії УДАР." to false),
