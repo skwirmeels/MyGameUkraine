@@ -2,6 +2,13 @@ package com.tuman.parliament
 
 import android.app.AlertDialog
 import android.content.Context
+import android.graphics.Color
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import kotlin.math.min
 import kotlin.random.Random
 
 data class GameEventOption(
@@ -37,7 +44,6 @@ object EventsRepository {
     fun tickEvents(s: GameState) {
         if (pendingEvent != null) return
 
-        // 1. Сначала проверяем исторические события конкретного года/месяца
         val hist = EventsData.getHistoricalEvent(s, triggeredIds)
         if (hist != null) {
             triggeredIds.add(hist.id)
@@ -45,7 +51,6 @@ object EventsRepository {
             return
         }
 
-        // 2. Случайные события из пула на 200+ уникальных кейсов (примерно раз в 2-3 месяца)
         if (Random.nextFloat() < 0.014f) {
             val available = getPool().filter { !triggeredIds.contains(it.id) }
             if (available.isNotEmpty()) {
@@ -64,17 +69,78 @@ object EventsRepository {
 
         SoundManager.playEventTheme(ev.soundTheme)
 
-        val optionTitles = ev.options.map { it.label }.toTypedArray()
-        AlertDialog.Builder(ctx)
+        val scroll = ScrollView(ctx)
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0F172A"))
+            setPadding(32, 24, 32, 24)
+        }
+
+        container.addView(TextView(ctx).apply {
+            text = ev.description
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 15f
+            setPadding(0, 0, 0, 24)
+        })
+
+        // Дополняем до 3 кнопок выбора нейтральной позицией (если вариантов 1 или 2)
+        val finalOptions = ev.options.toMutableList()
+        if (finalOptions.size in 1..2) {
+            finalOptions.add(
+                GameEventOption("⚖️ Зайняти вичікувальну позицію (без різких кроків)") { st ->
+                    st.playerTrust = min(100f, st.playerTrust + 0.5f)
+                    "Ви утрималися від різких заяв, зберігши простір для маневру."
+                }
+            )
+        }
+
+        val dialog = AlertDialog.Builder(ctx)
             .setTitle(ev.title)
-            .setMessage(ev.description)
+            .setView(scroll)
             .setCancelable(false)
-            .setItems(optionTitles) { _, which ->
-                val resultLog = ev.options[which].effect(s)
-                s.addLog("📰 ПОДІЯ: $resultLog")
-                s.speed = if (prevSpeed == 0) 1 else prevSpeed
-                onResolved()
+            .create()
+
+        if (finalOptions.isEmpty()) {
+            container.addView(Button(ctx).apply {
+                text = "OK"
+                setBackgroundColor(Color.parseColor("#2563EB"))
+                setTextColor(Color.WHITE)
+                setOnClickListener {
+                    dialog.dismiss()
+                    s.speed = if (prevSpeed == 0) 1 else prevSpeed
+                    onResolved()
+                }
+            })
+        } else {
+            val btnColors = listOf("#1D4ED8", "#0F766E", "#334155")
+            finalOptions.forEachIndexed { idx, opt ->
+                val btn = Button(ctx).apply {
+                    text = opt.label
+                    setBackgroundColor(Color.parseColor(btnColors[idx % btnColors.size]))
+                    setTextColor(Color.WHITE)
+                    textSize = 13f
+                    isAllCaps = false
+                    setPadding(20, 18, 20, 18)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        setMargins(0, 0, 0, 14)
+                    }
+                    setOnClickListener {
+                        val resultLog = opt.effect(s)
+                        s.addLog("📰 ПОДІЯ: $resultLog")
+                        Toast.makeText(ctx, resultLog, Toast.LENGTH_LONG).show()
+                        dialog.dismiss()
+                        s.speed = if (prevSpeed == 0) 1 else prevSpeed
+                        onResolved()
+                    }
+                }
+                container.addView(btn)
             }
-            .show()
+        }
+
+        scroll.addView(container)
+        dialog.show()
     }
 }
