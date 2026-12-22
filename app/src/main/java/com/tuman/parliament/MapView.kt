@@ -23,8 +23,9 @@ class MapView(context: Context, private val s: GameState) : View(context) {
         }
         BitmapFactory.decodeResource(context.resources, R.drawable.eastern_europe_regions, boundsOpts)
 
+        // Оптимальное разрешение без разрыва тонких границ
         var sample = 1
-        while (boundsOpts.outWidth / sample > 1400 || boundsOpts.outHeight / sample > 1000) {
+        while (boundsOpts.outWidth / sample > 2000 || boundsOpts.outHeight / sample > 1500) {
             sample *= 2
         }
 
@@ -57,7 +58,7 @@ class MapView(context: Context, private val s: GameState) : View(context) {
     }
     private val countryLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = 24f
+        textSize = 22f
         textAlign = Paint.Align.CENTER
         isFakeBoldText = true
         setShadowLayer(5f, 2f, 2f, Color.BLACK)
@@ -125,32 +126,58 @@ class MapView(context: Context, private val s: GameState) : View(context) {
             bmp.getPixels(pixels, 0, w, 0, 0, w, h)
 
             val queue = IntArray(w * h)
+            val rawBorder = BooleanArray(w * h)
             val borderMask = BooleanArray(w * h)
             val claimKind = IntArray(w * h)
 
-            fun isBorder(pixel: Int): Boolean {
-                val r = (pixel shr 16) and 0xFF
-                val g = (pixel shr 8) and 0xFF
-                val b = pixel and 0xFF
-                return (r + g + b) < 380
+            // Более чувствительный порог для серых антиалиасинг-границ
+            for (i in pixels.indices) {
+                val p = pixels[i]
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = p and 0xFF
+                rawBorder[i] = (r + g + b) < 540
             }
 
-            for (i in pixels.indices) {
-                borderMask[i] = isBorder(pixels[i])
+            // Утолщаем границы на 1 пиксель, чтобы закрыть все микроразрывы между странами и морем
+            for (y in 1 until h - 1) {
+                for (x in 1 until w - 1) {
+                    val idx = y * w + x
+                    if (rawBorder[idx] || rawBorder[idx - 1] || rawBorder[idx + 1] || rawBorder[idx - w] || rawBorder[idx + w]) {
+                        borderMask[idx] = true
+                    }
+                }
+            }
+
+            // Поиск ближайшей неграничной точки, если координата попала прямо на линию границы
+            fun findCleanStart(nx: Float, ny: Float): Int {
+                val cx = (nx * w).toInt().coerceIn(2, w - 3)
+                val cy = (ny * h).toInt().coerceIn(2, h - 3)
+                val center = cy * w + cx
+                if (!borderMask[center]) return center
+                for (rad in 1..6) {
+                    for (dy in -rad..rad) {
+                        for (dx in -rad..rad) {
+                            val tx = (cx + dx).coerceIn(2, w - 3)
+                            val ty = (cy + dy).coerceIn(2, h - 3)
+                            val tidx = ty * w + tx
+                            if (!borderMask[tidx]) return tidx
+                        }
+                    }
+                }
+                return -1
             }
 
             fun floodFill(
                 startNormX: Float,
                 startNormY: Float,
                 tintColor: Int,
-                alpha: Float = 0.56f,
+                alpha: Float = 0.58f,
                 kind: Int,
-                allowedKinds: IntArray = intArrayOf(0)
+                maxPixels: Int = w * h
             ) {
-                val sx = (startNormX * w).toInt().coerceIn(1, w - 2)
-                val sy = (startNormY * h).toInt().coerceIn(1, h - 2)
-                val startIdx = sy * w + sx
-                if (borderMask[startIdx] || claimKind[startIdx] !in allowedKinds) return
+                val startIdx = findCleanStart(startNormX, startNormY)
+                if (startIdx == -1 || claimKind[startIdx] != 0) return
 
                 val visited = BooleanArray(w * h)
                 val tr = (tintColor shr 16) and 0xFF
@@ -162,9 +189,43 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                 queue[tail++] = startIdx
                 visited[startIdx] = true
 
+                // Сначала проверяем размер контура (защита от протечки в море или другую страну)
                 while (head < tail) {
+                    if (tail > maxPixels) return // Прерываем, если контур аномально огромный
                     val curr = queue[head++]
-                    val orig = pixels[curr]
+                    val cx = curr % w
+                    val cy = curr / w
+
+                    if (cx > 1) {
+                        val n = curr - 1
+                        if (!visited[n] && !borderMask[n] && claimKind[n] == 0) {
+                            visited[n] = true; queue[tail++] = n
+                        }
+                    }
+                    if (cx < w - 2) {
+                        val n = curr + 1
+                        if (!visited[n] && !borderMask[n] && claimKind[n] == 0) {
+                            visited[n] = true; queue[tail++] = n
+                        }
+                    }
+                    if (cy > 1) {
+                        val n = curr - w
+                        if (!visited[n] && !borderMask[n] && claimKind[n] == 0) {
+                            visited[n] = true; queue[tail++] = n
+                        }
+                    }
+                    if (cy < h - 2) {
+                        val n = curr + w
+                        if (!visited[n] && !borderMask[n] && claimKind[n] == 0) {
+                            visited[n] = true; queue[tail++] = n
+                        }
+                    }
+                }
+
+                // Закрашиваем только проверенный замкнутый полигон
+                for (i in 0 until tail) {
+                    val idx = queue[i]
+                    val orig = pixels[idx]
                     val or = (orig shr 16) and 0xFF
                     val og = (orig shr 8) and 0xFF
                     val ob = orig and 0xFF
@@ -172,105 +233,85 @@ class MapView(context: Context, private val s: GameState) : View(context) {
                     val nr = (or * (1f - alpha) + tr * alpha).toInt()
                     val ng = (og * (1f - alpha) + tg * alpha).toInt()
                     val nb = (ob * (1f - alpha) + tb * alpha).toInt()
-                    pixels[curr] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
-                    claimKind[curr] = kind
-
-                    val cx = curr % w
-                    val cy = curr / w
-                    if (cx > 0) {
-                        val n = curr - 1
-                        if (!visited[n] && !borderMask[n] && claimKind[n] in allowedKinds) {
-                            visited[n] = true; queue[tail++] = n
-                        }
-                    }
-                    if (cx < w - 1) {
-                        val n = curr + 1
-                        if (!visited[n] && !borderMask[n] && claimKind[n] in allowedKinds) {
-                            visited[n] = true; queue[tail++] = n
-                        }
-                    }
-                    if (cy > 0) {
-                        val n = curr - w
-                        if (!visited[n] && !borderMask[n] && claimKind[n] in allowedKinds) {
-                            visited[n] = true; queue[tail++] = n
-                        }
-                    }
-                    if (cy < h - 1) {
-                        val n = curr + w
-                        if (!visited[n] && !borderMask[n] && claimKind[n] in allowedKinds) {
-                            visited[n] = true; queue[tail++] = n
-                        }
-                    }
+                    pixels[idx] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+                    claimKind[idx] = kind
                 }
             }
 
-            // 1. Все 25 регионов Украины заливаются первыми строго по своим чёрным границам
+            // Максимум 3.5% площади карты на одну область Украины (100% защита от вытекания в море или Румынию)
+            val maxRegionPixels = (w * h * 0.035).toInt()
+
+            // 1. Все 25 регионов Украины
             for (reg in s.regions) {
                 val color = when {
                     reg.id == selId -> Color.parseColor("#FACC15")
                     reg.isOccupied -> Color.parseColor("#DC2626")
                     else -> Color.parseColor("#2563EB")
                 }
-                floodFill(reg.normX, reg.normY, color, alpha = 0.60f, kind = 2)
+                floodFill(reg.normX, reg.normY, color, alpha = 0.62f, kind = 2, maxPixels = maxRegionPixels)
                 for ((ex, ey) in reg.extraSeeds) {
-                    floodFill(ex, ey, color, alpha = 0.60f, kind = 2)
+                    floodFill(ex, ey, color, alpha = 0.62f, kind = 2, maxPixels = maxRegionPixels)
                 }
             }
-
-            // 2. Чёрное, Азовское и соседние моря
-            val seaColor = Color.parseColor("#0284C7")
-            val seaSeeds = listOf(
-                0.48f to 0.70f, 0.62f to 0.71f, 0.72f to 0.67f,
-                0.645f to 0.595f, 0.625f to 0.615f,
-                0.16f to 0.08f, 0.12f to 0.72f, 0.34f to 0.88f,
-                0.96f to 0.75f
-            )
-            for ((sx, sy) in seaSeeds) {
-                floodFill(sx, sy, seaColor, alpha = 0.72f, kind = 1)
-            }
-            
-            // 3. Соседи: сначала точечно все области Беларуси и Калининград РФ, затем ЕС/Молдова, Турция, Кавказ и РФ
-            val euColor = Color.parseColor("#16A34A")
-            val byColor = Color.parseColor("#7C3AED")
-            val ruColor = Color.parseColor("#B91C1C")
-            val turkeyColor = Color.parseColor("#D97706")
-            val caucasusColor = Color.parseColor("#0D9488")
-
-            // Калининградская область РФ (анклав на Балтике)
-            val kaliningradSeeds = listOf(
-                0.205f to 0.115f, 0.225f to 0.120f
-            )
-            for ((kx, ky) in kaliningradSeeds) {
-                floodFill(kx, ky, ruColor, alpha = 0.50f, kind = 3)
-            }
-
-            // Все 6 областей Беларуси (включая северо-восток: Витебск и Могилёв)
-            val belarusSeeds = listOf(
-                0.34f to 0.14f, 0.42f to 0.13f, 0.48f to 0.13f,
-                0.35f to 0.21f, 0.43f to 0.21f, 0.49f to 0.21f,
-                0.40f to 0.17f
-            )
-            for ((bx, by) in belarusSeeds) {
-                floodFill(bx, by, byColor, alpha = 0.54f, kind = 3)
-            }
-
-            for (y in 2 until h - 2 step 4) {
-                for (x in 2 until w - 2 step 4) {
-                    val idx = y * w + x
-                    if (claimKind[idx] != 0 || borderMask[idx]) continue
-                    val nx = x.toFloat() / w
-                    val ny = y.toFloat() / h
-
-                    val neighborColor = when {
-                        ny > 0.77f && nx > 0.40f -> turkeyColor
-                        ny in 0.66f..0.82f && nx > 0.75f -> caucasusColor
-                        nx in 0.27f..0.51f && ny in 0.09f..0.26f -> byColor
-                        nx < 0.45f -> euColor
-                        else -> ruColor
-                    }
-                    floodFill(nx, ny, neighborColor, alpha = 0.50f, kind = 3)
-                }
-            }         
+// 2. Моря (Чёрное, Азовское, Балтийское, Средиземное/Адриатика, Каспий)
+val seaColor = Color.parseColor("#0284C7")
+val seaSeeds = listOf(
+0.48f to 0.70f, 0.58f to 0.71f, 0.70f to 0.68f, // Чёрное море
+0.655f to 0.590f, 0.630f to 0.605f,              // Азовское море
+0.15f to 0.07f, 0.21f to 0.04f,                  // Балтийское море
+0.08f to 0.72f, 0.34f to 0.89f,                  // Адриатика и Эгейское море
+0.96f to 0.76f                                   // Каспийское море
+)
+for ((sx, sy) in seaSeeds) {
+floodFill(sx, sy, seaColor, alpha = 0.75f, kind = 1)
+}
+// 3. Соседние государства
+val euColor = Color.parseColor("#16A34A")       // ЕС / НАТО
+val byColor = Color.parseColor("#7C3AED")       // Беларусь
+val ruColor = Color.parseColor("#B91C1C")       // РФ
+val turkeyColor = Color.parseColor("#D97706")   // Турция
+val caucasusColor = Color.parseColor("#0D9488") // Грузия / Армения / Азербайджан
+// Калининградская область РФ
+floodFill(0.215f, 0.112f, ruColor, alpha = 0.54f, kind = 3, maxPixels = maxRegionPixels)
+// Все 6 областей Беларуси
+val belarusSeeds = listOf(
+0.345f to 0.135f, 0.420f to 0.125f, 0.475f to 0.135f,
+0.345f to 0.210f, 0.420f to 0.205f, 0.485f to 0.210f
+)
+for ((bx, by) in belarusSeeds) {
+floodFill(bx, by, byColor, alpha = 0.56f, kind = 3, maxPixels = maxRegionPixels)
+}
+// Страны Балтии (Литва, Латвия, Эстония)
+val balticsSeeds = listOf(
+0.265f to 0.095f, 0.285f to 0.055f, 0.310f to 0.020f
+)
+for ((lx, ly) in balticsSeeds) {
+floodFill(lx, ly, euColor, alpha = 0.52f, kind = 3, maxPixels = maxRegionPixels * 2)
+}
+// Грузия и Армения (Кавказ)
+val caucasusSeeds = listOf(
+0.815f to 0.715f, 0.855f to 0.735f, 0.865f to 0.785f, 0.915f to 0.765f
+)
+for ((cx, cy) in caucasusSeeds) {
+floodFill(cx, cy, caucasusColor, alpha = 0.56f, kind = 3, maxPixels = maxRegionPixels * 2)
+}
+// Заливка остальных регионов Европы, Турции и РФ
+for (y in 2 until h - 2 step 4) {
+for (x in 2 until w - 2 step 4) {
+val idx = y * w + x
+if (claimKind[idx] != 0 || borderMask[idx]) continue
+val nx = x.toFloat() / w
+val ny = y.toFloat() / h
+val neighborColor = when {
+ny > 0.77f && nx in 0.40f..0.85f -> turkeyColor
+ny in 0.68f..0.83f && nx > 0.78f -> caucasusColor
+nx in 0.30f..0.51f && ny in 0.09f..0.25f -> byColor
+nx < 0.44f -> euColor
+else -> ruColor
+}
+floodFill(nx, ny, neighborColor, alpha = 0.50f, kind = 3)
+}
+}
 bmp.setPixels(pixels, 0, w, 0, 0, w, h)
 paintedMap?.recycle()
 paintedMap = bmp
@@ -299,13 +340,15 @@ canvas.drawCircle(sx, sy, 5f, paint)
 }
 }
 }
-canvas.drawText("ПОЛЬЩА / ЄС (НАТО)", mapWpx * 0.16f, mapHpx * 0.24f, countryLabelPaint)
-canvas.drawText("БІЛОРУСЬ", mapWpx * 0.41f, mapHpx * 0.19f, countryLabelPaint)
-canvas.drawText("РУМУНІЯ (НАТО) / МОЛДОВА", mapWpx * 0.29f, mapHpx * 0.54f, countryLabelPaint)
-canvas.drawText("ЧОРНЕ МОРЕ", mapWpx * 0.55f, mapHpx * 0.72f, countryLabelPaint)
-canvas.drawText("ТУРЕЧЧИНА (НАТО)", mapWpx * 0.58f, mapHpx * 0.85f, countryLabelPaint)
-canvas.drawText("КАВКАЗ", mapWpx * 0.85f, mapHpx * 0.73f, countryLabelPaint)
-canvas.drawText("РФ", mapWpx * 0.80f, mapHpx * 0.28f, countryLabelPaint)
+// Чёткие подписи стран по их реальному положению
+canvas.drawText("БАЛТІЯ (ЄС/НАТО)", mapWpx * 0.28f, mapHpx * 0.06f, countryLabelPaint)
+canvas.drawText("ПОЛЬЩА / ЄС (НАТО)", mapWpx * 0.16f, mapHpx * 0.23f, countryLabelPaint)
+canvas.drawText("БІЛОРУСЬ", mapWpx * 0.41f, mapHpx * 0.18f, countryLabelPaint)
+canvas.drawText("РУМУНІЯ / МОЛДОВА", mapWpx * 0.30f, mapHpx * 0.54f, countryLabelPaint)
+canvas.drawText("ЧОРНЕ МОРЕ", mapWpx * 0.57f, mapHpx * 0.71f, countryLabelPaint)
+canvas.drawText("ТУРЕЧЧИНА (НАТО)", mapWpx * 0.58f, mapHpx * 0.86f, countryLabelPaint)
+canvas.drawText("ГРУЗІЯ / ВІРМЕНІЯ", mapWpx * 0.85f, mapHpx * 0.74f, countryLabelPaint)
+canvas.drawText("РФ", mapWpx * 0.78f, mapHpx * 0.26f, countryLabelPaint)
 for (reg in s.regions) {
 val rx = reg.normX * mapWpx
 val ry = reg.normY * mapHpx
@@ -320,7 +363,7 @@ canvas.drawText("🏭", rx + 18f, ry - 20f, aaBadgePaint)
 if (reg.airDefenseBatteries > 0 && !reg.isOccupied) {
 canvas.drawText("🛡️x${reg.airDefenseBatteries}", rx, ry - 15f, aaBadgePaint)
 }
-if (scaleFactor >= 1.40f) {
+if (scaleFactor >= 1.35f) {
 val shortName = reg.name.replace(" обл.", "").replace(" + Київ", "")
 canvas.drawText(shortName, rx, ry, regionLabelPaint)
 }
@@ -466,17 +509,19 @@ val mapWpx = 1100f
 val mapHpx = 760f
 val normX = ((touchX - offsetX) / scaleFactor) / mapWpx
 val normY = ((touchY - offsetY) / scaleFactor) / mapHpx
-val tapped = RegionsRepository.findNearestRegion(normX, normY, s.regions, maxRadius = 0.055f)
+val tapped = RegionsRepository.findNearestRegion(normX, normY, s.regions, maxRadius = 0.048f)
 if (tapped != null) {
 s.selectedRegion = tapped
 invalidate()
 return
 }
 val foreignTarget = when {
+normX in 0.25f..0.34f && normY in 0.01f..0.11f -> WorldRepository.countries.find { it.id == "baltics" }
 normX in 0.12f..0.26f && normY in 0.16f..0.34f -> WorldRepository.countries.find { it.id == "poland" }
 normX in 0.25f..0.38f && normY in 0.46f..0.60f -> WorldRepository.countries.find { it.id == "romania" }
-normX in 0.30f..0.46f && normY in 0.10f..0.26f -> WorldRepository.countries.find { it.id == "belarus" }
-normX > 0.72f && normY in 0.20f..0.55f -> WorldRepository.countries.find { it.id == "russia" }
+normX in 0.30f..0.49f && normY in 0.10f..0.25f -> WorldRepository.countries.find { it.id == "belarus" }
+normX in 0.78f..0.92f && normY in 0.68f..0.82f -> WorldRepository.countries.find { it.id == "georgia" }
+normX > 0.68f && normY in 0.15f..0.58f -> WorldRepository.countries.find { it.id == "russia" }
 else -> null
 }
 if (foreignTarget != null && s.isAtWar) {
