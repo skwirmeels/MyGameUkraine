@@ -8,6 +8,37 @@ object PoliticsEngine {
     var populismFatigue: Float = 0f
     var pendingPopulismInflation: Float = 0f
 
+    // Единый балансировщик: Доверие + Недоверие + Аполитичность = 100%
+    fun balancePublicOpinion(s: GameState) {
+        s.apoliticalRate = s.apoliticalRate.coerceIn(5f, 90f)
+        val activePool = 100f - s.apoliticalRate
+        s.playerTrust = s.playerTrust.coerceIn(0f, activePool)
+        s.playerDistrust = (activePool - s.playerTrust).coerceIn(0f, activePool)
+    }
+
+    fun shiftTrust(s: GameState, deltaTrust: Float) {
+        if (deltaTrust > 0f) {
+            // Рост доверия будит часть аполитичных и забирает голоса у недоверия
+            val wakeUp = min(deltaTrust * 0.35f, max(0f, s.apoliticalRate - 5f))
+            s.apoliticalRate -= wakeUp
+            s.playerTrust += deltaTrust
+        } else {
+            s.playerTrust = max(0f, s.playerTrust + deltaTrust)
+        }
+        balancePublicOpinion(s)
+    }
+
+    fun shiftDistrust(s: GameState, deltaDistrust: Float) {
+        if (deltaDistrust > 0f) {
+            val wakeUp = min(deltaDistrust * 0.30f, max(0f, s.apoliticalRate - 5f))
+            s.apoliticalRate -= wakeUp
+            s.playerTrust = max(0f, s.playerTrust - (deltaDistrust - wakeUp))
+        } else {
+            s.playerTrust = min(100f, s.playerTrust - deltaDistrust)
+        }
+        balancePublicOpinion(s)
+    }
+
     fun tickPopulismHangover(s: GameState) {
         if (pendingPopulismInflation > 0.05f) {
             val bite = min(pendingPopulismInflation, 0.08f)
@@ -15,11 +46,11 @@ object PoliticsEngine {
             s.inflationRate += bite
             s.usdRate *= (1f + bite / 900f)
             if (Random.nextFloat() < 0.03f) {
-                s.playerTrust = max(0f, s.playerTrust - 0.6f)
-                s.playerDistrust = min(100f, s.playerDistrust + 0.8f)
+                shiftTrust(s, -0.8f)
             }
         }
         populismFatigue = max(0f, populismFatigue - 0.04f)
+        balancePublicOpinion(s)
     }
 
     fun proposeBill(s: GameState, item: BudgetItem, deltaPercent: Float, framingType: Int): String {
@@ -40,8 +71,7 @@ object PoliticsEngine {
                 val awareness = (100f - s.apoliticalRate) / 100f
                 val impact = (4.0f + awareness * 8.0f)
                 s.presidentHatred = min(100f, s.presidentHatred + impact)
-                s.playerTrust = min(100f, s.playerTrust + 3.5f)
-                s.apoliticalRate = max(5f, s.apoliticalRate - 3.0f)
+                shiftTrust(s, 3.5f)
                 if (s.currentPresident.authoritarianism >= 55 && Random.nextFloat() < 0.35f) {
                     s.isImprisoned = true; s.prisonDaysLeft = 365 * 2
                     s.addLog("АРЕШТ! Влада кинула вас до в'язниці за антикорупційні розслідування!")
@@ -54,7 +84,7 @@ object PoliticsEngine {
             3 -> {
                 s.personalShadowMoney += 8.0
                 s.presidentHatred = max(0f, s.presidentHatred - 5.0f)
-                s.playerDistrust = min(100f, s.playerDistrust + 6.0f)
+                shiftDistrust(s, 6.0f)
                 val msg = "Ефір на користь влади: +8 млрд тіньового кешу, але недовіра громадян зросла."
                 s.addLog(msg)
                 return msg
@@ -79,16 +109,27 @@ object PoliticsEngine {
         return ""
     }
 
+    // Честный расчет влияния агитации игрока с учетом доверия и аполитичности
+    fun calculatePlayerCampaignInfluence(s: GameState, baseSwing: Float): Float {
+        balancePublicOpinion(s)
+        val trustFactor = (s.playerTrust / 100f).coerceIn(0f, 1f)
+        val activeCitizensFactor = ((100f - s.apoliticalRate) / 100f).coerceIn(0.05f, 1f)
+        // Если доверия 0% или аполитичность 90%, влияние игрока почти нулевое (0.2% - 0.8%)
+        return (baseSwing * trustFactor * activeCitizensFactor * 1.6f).coerceAtLeast(0.25f)
+    }
+
     fun campaignCandidate(s: GameState, candidate: Candidate, isSupport: Boolean) {
         if (s.isImprisoned) return
         if (s.treasuryBln < 5.0 && s.personalShadowMoney < 5.0) return
         if (s.personalShadowMoney >= 5.0) s.personalShadowMoney -= 5.0 else s.treasuryBln -= 5.0
 
-        val effectiveTrust = (s.playerTrust - s.playerDistrust) / 100f
-        val swing = (4.0f + effectiveTrust * 8.0f) * (if (isSupport) 1f else -1f)
-        candidate.popularity = (candidate.popularity + swing).coerceIn(0.5f, 85f)
+        val actualSwing = calculatePlayerCampaignInfluence(s, 7.5f) * (if (isSupport) 1f else -1f)
+        candidate.popularity = (candidate.popularity + actualSwing).coerceIn(0.5f, 85f)
         normalizePopularity(s)
-        s.addLog("Кампанія ${if (isSupport) "на підтримку" else "на засудження"}: ${candidate.name.substringBefore(" / ")}.")
+
+        val cleanName = candidate.name.substringBefore(" / ")
+        val sign = if (actualSwing >= 0) "+" else ""
+        s.addLog("📣 Агітація (${if (isSupport) "підтримка" else "критика"}) $cleanName: $sign${String.format("%.1f", actualSwing)}% (ваша довіра: ${s.playerTrust.toInt()}%, активність виборців: ${(100 - s.apoliticalRate).toInt()}%).")
     }
 
     fun normalizePopularity(s: GameState) {
@@ -115,7 +156,7 @@ object PoliticsEngine {
             id.contains("sharij") || name.contains("шарій") -> year >= 2019
             id.contains("muraev") || name.contains("мураєв") -> year >= 2018
             id.contains("razumkov") || name.contains("разумков") -> year >= 2019
-            else -> true // Ющенко, Янукович, Тимошенко, Симоненко, Мороз, Вітренко та ін.
+            else -> true
         }
     }
 
@@ -128,12 +169,10 @@ object PoliticsEngine {
                     changed = true
                 }
             } else if (c.popularity <= 0.1f && c.id != s.currentPresident.id) {
-                // Кандидат только что вышел на политическую арену своего года
                 c.popularity = 6.5f
                 changed = true
             }
         }
-        // На первых выборах (до 2005 года) фокус на дуэли Ющенко против Януковича
         if (s.year <= 2004) {
             for (c in s.candidates) {
                 val n = c.name.lowercase()
@@ -161,7 +200,6 @@ object PoliticsEngine {
         val pool = if (eligible.isNotEmpty()) eligible else s.candidates.filter { it.id != oustedId }
 
         val winner = if (isRevolution) {
-            // После Майдана побеждает лидер противоположного лагеря
             val opposite = pool.filter { (it.proRussiaVector >= 30) != oustedProRus }
             (if (opposite.isNotEmpty()) opposite else pool).maxByOrNull { it.popularity }
         } else {
@@ -169,7 +207,6 @@ object PoliticsEngine {
         } ?: return
 
         if (isRevolution) {
-            // Обрушиваем рейтинг свергнутого президента, чтобы он не воскрес сразу
             s.candidates.find { it.id == oustedId }?.popularity = 1.0f
             winner.popularity = max(winner.popularity, 38.0f)
             normalizePopularity(s)
@@ -177,35 +214,33 @@ object PoliticsEngine {
 
         val cleanName = winner.name.substringBefore(" / ")
         s.currentPresident = winner
-        s.presidentHatred = (16f + winner.hatredShock).coerceIn(5f, 75f)
-        s.ideologyScore = ((s.ideologyScore + winner.ideologyAxis) / 2).coerceIn(-100, 100)
-
-        when {
-            winner.proRussiaVector >= 35 -> {
-                s.corruption = (s.corruption + 20f).coerceIn(15f, 92f)
-                s.addLog("ВИБОРИ ПРЕЗИДЕНТА: Переміг проросійський кандидат $cleanName! РФ не нападає, але корупція зросла до ${s.corruption.toInt()}%, курс у НАТО заблоковано!")
-            }
-            winner.proRussiaVector < 15 -> {
-                s.corruption = (s.corruption - 12f).coerceIn(5f, 92f)
-                s.addLog("ВИБОРИ ПРЕЗИДЕНТА: Переміг проєвропейський кандидат $cleanName! Корупція впала на -12%, президент просуває реформи та курс у НАТО!")
-            }
-            else -> {
-                s.corruption = (s.corruption * winner.corruptionMod).coerceIn(10f, 92f)
-                s.addLog("ВИБОРИ ПРЕЗИДЕНТА: Переміг $cleanName (${String.format("%.1f", winner.popularity)}%).")
-            }
-        }
-        PartiesRepository.updateParliamentStructure(s)
-    }
-
-    fun runRadaElection(s: GameState) {
-        val netTrust = s.playerTrust - s.playerDistrust
-        if (netTrust >= 25f && !s.isImprisoned) {
-            s.isInRada = true; s.playerProfession = 0
-            s.addLog("ВИБОРИ ДО РАДИ: Ви переобралися депутатом (Довіра: ${s.playerTrust.toInt()}%)!")
-        } else {
+s.presidentHatred = (16f + winner.hatredShock).coerceIn(5f, 75f)
+s.ideologyScore = ((s.ideologyScore + winner.ideologyAxis) / 2).coerceIn(-100, 100)
+when {
+winner.proRussiaVector >= 35 -> {
+s.corruption = (s.corruption + 20f).coerceIn(15f, 92f)
+s.addLog("ВИБОРИ ПРЕЗИДЕНТА: Переміг проросійський кандидат $cleanName! РФ не нападає, але корупція зросла до ${s.corruption.toInt()}%, курс у НАТО заблоковано!")
+}
+winner.proRussiaVector < 15 -> {
+s.corruption = (s.corruption - 12f).coerceIn(5f, 92f)
+s.addLog("ВИБОРИ ПРЕЗИДЕНТА: Переміг проєвропейський кандидат $cleanName! Корупція впала на -12%, президент просуває реформи!")
+}
+else -> {
+s.corruption = (s.corruption * winner.corruptionMod).coerceIn(10f, 92f)
+s.addLog("ВИБОРИ ПРЕЗИДЕНТА: Переміг $cleanName (${String.format("%.1f", winner.popularity)}%).")
+}
+}
+PartiesRepository.updateParliamentStructure(s)
+}
+fun runRadaElection(s: GameState) {
+balancePublicOpinion(s)
+if (s.playerTrust >= 28f && !s.isImprisoned) {
+s.isInRada = true; s.playerProfession = 0
+s.addLog("ВИБОРИ ДО РАДИ: Ви переобралися депутатом (Довіра: ${s.playerTrust.toInt()}%)!")
+} else {
 s.isInRada = false
 if (s.playerProfession == 0) s.playerProfession = 1
-s.addLog("ПРОГРАШ НА ВИБОРАХ ДО РАДИ: Ви втратили мандат на 5 років! Оберіть професію.")
+s.addLog("ПРОГРАШ НА ВИБОРАХ ДО РАДИ: Ви втратили мандат на 5 років (потрібно >28% довіри, у вас ${s.playerTrust.toInt()}%)!")
 }
 PartiesRepository.updateParliamentStructure(s)
 }
@@ -227,17 +262,27 @@ fun generateExternalBill(s: GameState): PendingBill {
 val presName = s.currentPresident.name.substringBefore(" / ")
 val isProEu = s.currentPresident.proRussiaVector < 15
 val isProRus = s.currentPresident.proRussiaVector >= 35
+val inNato = WorldRepository.ukraineInNato
 val pool = mutableListOf(
 PendingBill("Президент ($presName)", "Популістська надбавка до пенсій перед виборами", 3, 25f, -5f, 3.0f, 3f),
 PendingBill("Фракція промисловців", "Дотації металургії та енергетиці", 4, 25f, 1f, 1.2f, -1f),
 PendingBill("Опозиція", "Посилення ППО та виробництва БПЛА", 0, 25f, -2f, 0.8f, 4f)
 )
 if (isProEu) {
+if (!inNato) {
 pool.add(PendingBill("Президент ($presName)", "Євроінтеграційна реформа НАБУ, САП та судів для вступу в НАТО", 1, 30f, -2f, -0.5f, 4f))
 pool.add(PendingBill("Президент ($presName)", "Перехід армії та ППО на стандарти НАТО", 0, 25f, -1f, 0.5f, 3f))
+} else {
+pool.add(PendingBill("Президент ($presName)", "Виконання стандарту НАТО: 2.5% ВВП на спільну оборону Альянсу", 0, 25f, -1f, 0.4f, 3f))
+pool.add(PendingBill("Міноборони", "Розгортання спільних тренувальних баз інструкторів НАТО в Україні", 0, 20f, -2f, 0.2f, 4f))
+}
 } else if (isProRus) {
 pool.add(PendingBill("Президент ($presName)", "Скорочення повноважень НАБУ та САП", 1, -30f, 6f, 1.5f, -5f))
+if (!inNato) {
 pool.add(PendingBill("Президент ($presName)", "Позаблоковий статус та відмова від НАТО", 0, -20f, 5f, 0.5f, -6f))
+} else {
+pool.add(PendingBill("Президент ($presName)", "Скандальна ініціатива про перегляд умов участі України в НАТО", 0, -25f, 12f, 0.8f, -10f))
+}
 } else {
 pool.add(PendingBill("Офіс Президента", "Посилення вертикалі та контроль над ЗМІ", 2, 25f, 4f, 0.8f, -3f))
 }
