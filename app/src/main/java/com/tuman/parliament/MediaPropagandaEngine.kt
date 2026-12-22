@@ -97,7 +97,7 @@ object MayorCandidatesEngine {
 
         val shuffledNational = MayorRealRoster.nationalRealPoliticiansPool.shuffled()
         for ((rawName, arch, bioPair) in shuffledNational) {
-            if (list.size >= 18) break
+            if (list.size >= 14) break
             val clean = cleanPersonName(rawName)
             if (localNames.contains(clean) || isForbiddenPerson(clean, s)) continue
 
@@ -143,7 +143,6 @@ object MayorCandidatesEngine {
             if (cleanPersonName(reg.mayor).equals(presClean, ignoreCase = true)) {
                 val replacement = getNextMayorLeader(reg, s)
                 reg.mayor = replacement.name
-                reg.mayorHistory.add(s.year to "${replacement.name} (в.о. після обрання мера Президентом)")
             }
 
             val corruptOnes = pool.filter { it.isSecretlyCorrupt && it.rating > 0.2f }
@@ -161,7 +160,7 @@ object MayorCandidatesEngine {
 
             val leader = getNextMayorLeader(reg, s)
             if (leader.isSecretlyCorrupt && !reg.isOccupied) {
-                s.corruption = min(92f, s.corruption + 0.06f)
+                s.corruption = min(92f, s.corruption + 0.05f)
                 reg.loyalty = max(15, reg.loyalty - 1)
             }
 
@@ -179,7 +178,7 @@ object MayorCandidatesEngine {
                     !activeMayorsElsewhere.contains(cleanPersonName(winner.name))
                 ) {
                     reg.mayor = winner.name
-                    reg.mayorHistory.add(s.year to "${winner.name} (${winner.archetype.title})")
+                    s.addLog("🏛 ВИБОРИ МЕРА (${reg.name}): Переміг ${winner.name} [${winner.archetype.title}] (${String.format("%.1f", winner.rating)}%)!")
                 }
             }
 
@@ -194,22 +193,24 @@ object MayorCandidatesEngine {
         }.toTypedArray()
 
         AlertDialog.Builder(ctx)
-            .setTitle("🗳 Реальні кандидати області: ${reg.name}")
+            .setTitle("🗳 Вибори мера та кандидати: ${reg.name}")
             .setItems(items) { _, which ->
                 val chosen = pool[which]
+                val influence = PoliticsEngine.calculatePlayerCampaignInfluence(s, 11.0f)
                 val msg = "Ідеологія: ${chosen.archetype.title}\n" +
-                        "Рейтинг в області: ${String.format("%.1f", chosen.rating)}%\n\n" +
+                        "Поточний рейтинг: ${String.format("%.1f", chosen.rating)}%\n" +
+                        "Сила вашої агітації: +${String.format("%.1f", influence)}% (залежить від вашої довіри та активності громадян)\n\n" +
                         "📋 ДОСЬЄ ТА КЕЙСИ:\n${chosen.bioAndCases}"
 
                 AlertDialog.Builder(ctx)
                     .setTitle("Кандидат: ${chosen.name}")
                     .setMessage(msg)
-                    .setPositiveButton("📣 Підтримати (-4 млрд)") { _, _ ->
+                    .setPositiveButton("📣 Агітувати за нього (-4 млрд)") { _, _ ->
                         if (s.treasuryBln >= 4.0) {
                             s.treasuryBln -= 4.0
-                            chosen.rating += 8.0f
+                            chosen.rating += influence
                             normalizeRegionalRatings(ensurePoolForRegion(reg, s))
-                            s.addLog("🗳 Місцеві вибори (${reg.name}): Ви підтримали ${chosen.name}!")
+                            s.addLog("🗳 Агітація на виборах мера (${reg.name}): ви підтримали ${chosen.name} (+${String.format("%.1f", influence)}%).")
                             onUpdated()
                         }
                     }
@@ -225,14 +226,46 @@ object MayorCandidatesEngine {
                                 "✅ Перевірка НАБУ: ${chosen.name} чистий перед законом."
                             }
                             s.addLog(verdict)
-                            AlertDialog.Builder(ctx).setTitle("Вердикт НАБУ").setMessage(verdict).setPositiveButton("OK", null).show()
-                            onUpdated()
-                         }
-                    }
-                    .setNegativeButton("Назад", null)
-                    .show()
-            }
-            .setNegativeButton("Закрити", null)
-            .show()
-    }
+AlertDialog.Builder(ctx).setTitle("Вердикт НАБУ").setMessage(verdict).setPositiveButton("OK", null).show()
+onUpdated()
+}
+}
+.setNegativeButton("Назад", null)
+.show()
+}
+.setNegativeButton("Закрити", null)
+.show()
+}
+}
+object MediaPropagandaEngine {
+fun tickAutonomousMediaSpeeches(s: GameState) {
+MayorCandidatesEngine.tickMonthlyRegionalPolitics(s)
+val censorship = s.budgetItems[24].allocation // Цензура та контроль медіа
+val counterProp = s.budgetItems[22].allocation // Контрпропаганда в мережі
+val presName = s.currentPresident.name.substringBefore(" / ")
+// 1. Журналістські розслідування проти САМОГО ГРАВЦЯ (за тіньовий кеш, корупцію та болотяні рублі)
+val suspicionScore = (s.personalShadowMoney * 1.5f) + (CrisesAndSwamp.swampRubles.toFloat() * 0.4f) + (s.corruption * 0.6f)
+val investigationChance = ((suspicionScore - censorship * 0.5f) / 350f).coerceIn(0.05f, 0.55f)
+if (suspicionScore > 45f && Random.nextFloat() < investigationChance) {
+val damage = (7.5f - (counterProp - 100f) * 0.04f).coerceIn(2.0f, 12.0f)
+PoliticsEngine.shiftDistrust(s, damage)
+s.addLog("🔍 ГУЧНЕ РОЗСЛІДУВАННЯ ЗМІ ПРОТИ ВАС! Журналісти викрили ваші тіньові статки (${s.personalShadowMoney.toInt()} млрд) та зв'язки з кланами! Недовіра +${damage.toInt()}% (посильте Контрпропаганду або Цензуру в бюджеті).")
+return
+}
+// 2. Виступи Президента та медіа-хвилі (з урахуванням, чи Україна вже в НАТО)
+if (Random.nextFloat() < 0.35f) {
+if (WorldRepository.ukraineInNato) {
+val natoSpeeches = listOf(
+"🎙️ ЗВЕРНЕННЯ ПРЕЗИДЕНТА ($presName): «Україна під захистом Статті 5 НАТО! Наші військові проводять спільні навчання з Альянсом».",
+"📺 МЕДІА: «Західні союзники НАТО розширюють програми спільного виробництва ППО та снарядів в Україні».",
+"🎙️ ПРЕЗИДЕНТ ($presName): «Членство в НАТО гарантує нам безпеку, але ми маємо тримати антикорупційну планку на найвищому рівні»."
+)
+s.addLog(natoSpeeches.random())
+} else if (s.currentPresident.proRussiaVector < 15) {
+s.addLog("🎙️ ЗВЕРНЕННЯ ПРЕЗИДЕНТА ($presName): «Наш стратегічний курс — реформи та вступ до НАТО для захисту від загроз зі Сходу!»")
+} else if (s.currentPresident.proRussiaVector >= 35) {
+s.addLog("🎙️ ЗВЕРНЕННЯ ПРЕЗИДЕНТА ($presName): «Нам не потрібне НАТО — ми будуємо прагматичні відносини та позаблоковий статус».")
+}
+}
+}
 }
