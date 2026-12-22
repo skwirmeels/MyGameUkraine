@@ -43,7 +43,6 @@ object PartiesRepository {
         val active = getAvailableParties(s.year)
         val presIsProRus = s.currentPresident.proRussiaVector >= 35
 
-        // Формируем коалицию вокруг политического вектора президента
         val aligned = active.filter {
             if (presIsProRus) it.proRussiaVector >= 0 else it.proRussiaVector < 25
         }.sortedByDescending { it.seats }
@@ -56,7 +55,6 @@ object PartiesRepository {
             if (sumSeats >= 235) break
         }
 
-        // Если голосов не хватает до 226 — добираем мажоритарщиками / тушками
         if (sumSeats < 226) {
             sumSeats = (sumSeats + 38).coerceAtMost(260)
         }
@@ -98,7 +96,7 @@ object PartiesRepository {
         coalitionSeats = max(232, coalitionSeats + 24)
         isPlayerInCoalition = true
         coalitionName = "Коаліція «${p.name}» ($coalitionSeats гол.)"
-        s.playerTrust = min(100f, s.playerTrust + 3f)
+        PoliticsEngine.shiftTrust(s, 3f)
         val msg = "🏛 СФОРМОВАНО НОВУ КОАЛІЦІЮ навколо «${p.name}» ($coalitionSeats голосів у Раді)!"
         s.addLog(msg)
         return msg
@@ -114,23 +112,29 @@ object PartiesRepository {
         }
 
         val p = getPlayerParty()
-        if (p.id != "independent") {
+        if (p.id != "independent" && !p.id.startsWith("custom_")) {
             loyaltyDays++
-            if (!p.courseChanged && Random.nextFloat() < 0.01f) {
+            // Очень редкий политический кризис только у партий-флюгеров (без насильного перекрашивания всех подряд)
+            if (!p.courseChanged && loyaltyDays > 180 && Random.nextFloat() < 0.0008f) {
                 p.courseChanged = true
+                p.rating = max(1.5f, p.rating * 0.55f)
+                recalculateSeats(s.year)
                 if (p.proRussiaVector < 0) {
-                    p.proRussiaVector = 45
-                    p.ideology = "Зміна курсу! Таємний розворот на Схід"
-                    p.scandalText = "Ваша фракція «${p.name}» раптово змінила курс і підтримала проросійські ініціативи!"
+                    p.proRussiaVector = 35
+                    p.ideology = "Зрада виборців! Таємний зговір із проросійським лобі"
+                    p.scandalText = "Керівництво «${p.name}» зрадило проєвропейський курс! Рейтинг партії обвалився вдвічі."
                 } else {
-                    p.proRussiaVector = -40
+                    p.proRussiaVector = -30
                     p.ideology = "Зміна курсу! Договірняк із прозахідними олігархами"
-                    p.scandalText = "Ваша фракція «${p.name}» зрадила виборців і уклала таємний союз із владою!"
+                    p.scandalText = "Керівництво «${p.name}» різко змінило курс! Виборці масово тікають."
                 }
-                s.addLog("⚠️ ЗМІНА КУРСУ ПАРТІЇ: ${p.scandalText}")
+                s.presidentHatred = min(100f, s.presidentHatred + 8f)
+                s.currentPresident.popularity = max(2f, s.currentPresident.popularity - 7f)
+                PoliticsEngine.normalizePopularity(s)
+                s.addLog("⚠️ СКАНДАЛ ТА ОБВАЛ РЕЙТИНГІВ: ${p.scandalText}")
             }
             if (p.courseChanged && Random.nextFloat() < 0.15f) {
-                s.playerDistrust = min(100f, s.playerDistrust + 0.35f)
+                PoliticsEngine.shiftDistrust(s, 0.5f)
             }
         }
     }
@@ -141,11 +145,11 @@ object PartiesRepository {
         loyaltyDays = 1
         updateParliamentStructure(s)
         if (party.proRussiaVector >= 35) {
-            s.playerDistrust = min(100f, s.playerDistrust + 8f)
-            s.addLog("Ви вступили до фракції «${party.name}». Недовіра частини громадян зросла.")
+            PoliticsEngine.shiftDistrust(s, 8f)
+            s.addLog("Ви вступили до проросійської фракції «${party.name}». Недовіра частини громадян зросла (+8%).")
         } else {
-            s.playerTrust = min(100f, s.playerTrust + 3f)
-            s.addLog("Ви вступили до фракції «${party.name}» і тримаєтесь її курсу.")
+            PoliticsEngine.shiftTrust(s, 3f)
+            s.addLog("Ви вступили до фракції «${party.name}» (${party.ideology}) і підтримуєте її курс.")
         }
         return "Ви вступили до фракції: ${party.name}"
     }
@@ -162,13 +166,12 @@ object PartiesRepository {
         updateParliamentStructure(s)
 
         if (wasBetrayal) {
-            s.playerTrust = min(100f, s.playerTrust + 9.0f)
-            s.playerDistrust = max(0f, s.playerDistrust - 5.0f)
-            val msg = "Ви публічно ЗАСУДИЛИ зміну курсу «${old.name}» і вийшли з фракції! Довіра +9%."
+            PoliticsEngine.shiftTrust(s, 9.0f)
+            val msg = "Ви публічно ЗАСУДИЛИ зраду курсу «${old.name}» і вийшли з фракції! Довіра +9%."
             s.addLog(msg)
             return msg
         } else {
-            s.playerTrust = min(100f, s.playerTrust + 2.0f)
+            PoliticsEngine.shiftTrust(s, 2.0f)
             val msg = "Ви засудили керівництво «${old.name}» та вийшли у вільне плавання."
             s.addLog(msg)
             return msg
@@ -186,10 +189,10 @@ object PartiesRepository {
         val newParty = PoliticalParty(
             id = id,
             name = customName.ifBlank { "Партія Депутата" },
-            ideology = "Власна партія гравця",
+            ideology = "Власна партія гравця (Проукраїнський курс)",
             startYear = s.year,
-            proRussiaVector = -30,
-            rating = (8f + (s.playerTrust - s.playerDistrust) * 0.2f).coerceIn(3f, 45f),
+            proRussiaVector = -35,
+            rating = (6f + s.playerTrust * 0.25f).coerceIn(3f, 45f),
             seats = 35
         )
         allParties.add(0, newParty)
