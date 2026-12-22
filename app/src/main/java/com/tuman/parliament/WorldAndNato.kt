@@ -158,24 +158,33 @@ object WorldRepository {
     fun applyForNato(s: GameState): String {
         if (s.isImprisoned) return "Ви у в'язниці!"
         if (ukraineInNato) return "Україна вже є повноправним членом Альянсу НАТО!"
-        if (s.currentPresident.proRussiaVector >= 25) {
-            return "❌ Вступ до НАТО неможливий: чинний президент має проросійський вектор!"
+        if (s.currentPresident.proRussiaVector >= 20) {
+            return "❌ Вступ до НАТО заблоковано: президент не проводить євроатлантичний курс!"
         }
         if (s.isAtWar) {
             return "❌ Статут НАТО не дозволяє прийняти країну під час активних бойових дій на її території!"
         }
         val nabuPower = s.budgetItems[10].allocation
         val defensePower = s.budgetItems[0].allocation
-        if (s.corruption > 35f || nabuPower < 115f || defensePower < 120f) {
-            return "❌ НАТО вимагає: корупція <35% (зараз ${s.corruption.toInt()}%), НАБУ >115% та Міноборони >120%!"
+        if (s.corruption > 24f || nabuPower < 130f || defensePower < 135f) {
+            return "❌ Жорсткі критерії НАТО: корупція має бути <24% (зараз ${s.corruption.toInt()}%), НАБУ >130% (${nabuPower.toInt()}%), Міноборони >135% (${defensePower.toInt()}%)!"
+        }
+        if (s.playerTrust < 55f || PartiesRepository.coalitionSeats < 245) {
+            return "❌ Потрібен консенсус у країні: довіра народу >55% (зараз ${s.playerTrust.toInt()}%) та коаліція >245 голосів у Раді!"
+        }
+        val keyAllies = listOf("usa", "germany", "france", "uk", "poland")
+        val reluctant = countries.filter { it.id in keyAllies && it.relationToUkraine < 75 }
+        if (reluctant.isNotEmpty()) {
+            val names = reluctant.joinToString(", ") { "${it.name} (${it.relationToUkraine}/75)" }
+            return "❌ Західні лідери наклали вето! Підніміть відносини мінімум до 75 із країнами: $names (видавайте кредити, купуйте зброю)."
         }
 
         ukraineInNato = true
-        s.playerTrust = min(100f, s.playerTrust + 12f)
+        PoliticsEngine.shiftTrust(s, 14f)
         s.fxReservesBln += 15.0
         countries.filter { it.isNato }.forEach { it.relationToUkraine = min(100, it.relationToUkraine + 15) }
 
-        val msg = "🌐 ІСТОРИЧНА ПОДІЯ: УКРАЇНА ВСТУПИЛА В НАТО! Активовано колективний захист (Стаття 5)!"
+        val msg = "🌐 ІСТОРИЧНА ПОДІЯ: ПІСЛЯ ВАЖКИХ РЕФОРМ УКРАЇНА ВСТУПИЛА В НАТО! Активовано колективний захист (Стаття 5)!"
         s.addLog(msg)
         return msg
     }
