@@ -36,7 +36,11 @@ object CrisesAndSwamp {
         Triple("Артур Палатний", "Депутат / куратор схем", "Зловживання впливом у Київраді"),
         Triple("Борислав Розенблат", "Нардеп", "Бурштинова мафія та хабарі"),
         Triple("Микола Тищенко", "Нардеп", "Незаконне позбавлення волі та тіньові кол-центри"),
-        Triple("Олег Бахматюк", "Агроолігарх", "Розкрадання стабілізаційного кредиту НБУ")
+        Triple("Олег Бахматюк", "Агроолігарх", "Розкрадання стабілізаційного кредиту НБУ"),
+        Triple("Артем Дмитрук", "Нардеп-мажоритарник", "Напад на правоохоронця та незаконний перетин кордону"),
+        Triple("Олександр Дубінський", "Нардеп", "Держзрада та робота на ворожу агентурну мережу"),
+        Triple("Ігор Мосійчук", "Нардеп", "Отримання хабара за депутатські запити"),
+        Triple("Антон Яценко", "Нардеп-мажоритарник", "Корупційні схеми на тендерах та оцінці майна")
     )
 
     fun reset() {
@@ -58,9 +62,20 @@ object CrisesAndSwamp {
         )
     }
 
-    fun arrestPerson(name: String, role: String, crime: String, days: Int, baseBail: Double, isPlayerAlly: Boolean) {
+    fun arrestPerson(
+        name: String,
+        role: String,
+        crime: String,
+        days: Int,
+        baseBail: Double,
+        isPlayerAlly: Boolean,
+        s: GameState? = null
+    ) {
         if (inmates.any { it.name == name }) return
         inmates.add(PrisonInmate(nextInmateId++, name, role, crime, days, baseBail, isPlayerAlly))
+        if (s != null) {
+            PartiesRepository.handleDeputyArrested(s, name)
+        }
     }
 
     fun tickCrises(s: GameState) {
@@ -151,7 +166,8 @@ object CrisesAndSwamp {
                     crime = "Розкрадання міського бюджету та землі",
                     days = 180 + Random.nextInt(180),
                     baseBail = bail,
-                    isPlayerAlly = wasLoyal
+                    isPlayerAlly = wasLoyal,
+                    s = s
                 )
                 s.corruption = max(5f, s.corruption - 1.5f)
                 s.addLog("🚨 ОБЛАВА $agency: У ${reg.name} затримано мера $arrestedName! Відправлено в СІЗО.")
@@ -164,7 +180,7 @@ object CrisesAndSwamp {
             val (name, role, crime) = available.random()
             val bail = 22.0 + Random.nextInt(35)
             val days = 200 + Random.nextInt(250)
-            arrestPerson(name, role, crime, days, bail, isPlayerAlly = false)
+            arrestPerson(name, role, crime, days, bail, isPlayerAlly = false, s = s)
             s.corruption = max(5f, s.corruption - 2.0f)
             s.addLog("🚨 ОБЛАВА $agency: Затримано $name ($role) за підозрою: «$crime»!")
         }
