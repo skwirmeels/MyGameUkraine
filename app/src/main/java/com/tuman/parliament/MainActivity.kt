@@ -6,27 +6,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 
-enum class MayorArchetype(val title: String) {
-    PRO_RUSSIAN("Проросійський"),
-    SOCIALIST("Соціаліст"),
-    ANTI_RUS_SOCIALIST("Соціаліст (антирашист)"),
-    DEMOCRAT("Демократ"),
-    LIBERAL("Ліберал"),
-    TECHNOCRAT("Технократ"),
-    NATIONALIST("Націоналіст / Ідеолог"),
-    RAT_TURNCOAT("«Криса» (перевзувається)")
-}
-
-data class MayorCandidate(
-    val id: String,
-    val name: String,
-    var archetype: MayorArchetype,
-    val bioAndCases: String,
-    val isSecretlyCorrupt: Boolean,
-    var rating: Float,
-    var bribeReceivedBln: Double = 0.0
-)
-
 data class MediaChannel(
     val id: String,
     val name: String,
