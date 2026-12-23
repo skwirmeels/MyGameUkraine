@@ -42,7 +42,7 @@ object LegislativePipeline {
         if (!s.isInRada) return "Ви поза Верховною Радою!"
         if (queue.size >= 6) return "Черга законопроєктів у Раді переповнена (макс. 6)! Зачекайте розгляду."
 
-        val daysInRada = 3 + Random.nextInt(3) // 3..5 дней в Раде
+        val daysInRada = 3 + Random.nextInt(3)
         val signStr = if (deltaPercent >= 0) "+" else ""
         val bill = ActiveLegislation(
             id = nextId++,
@@ -174,8 +174,12 @@ object LegislativePipeline {
             when (bill.stage) {
                 BillStage.IN_RADA -> {
                     val coalitionBonus = if (PartiesRepository.isPlayerInCoalition && PartiesRepository.coalitionSeats >= 226) 16f else -10f
+                    val fearLevel = PartiesRepository.getAverageRadaFear()
+                    // Испуганные посадками депутаты боятся голосовать против
+                    val fearBonus = fearLevel * 0.25f
+
                     val passChance = if (bill.isMartialLawToggle) 88f
-                    else (52f + coalitionBonus + (s.playerTrust - s.playerDistrust) * 0.25f).coerceIn(18f, 94f)
+                    else (52f + coalitionBonus + fearBonus + (s.playerTrust - s.playerDistrust) * 0.25f).coerceIn(18f, 96f)
 
                     if (Random.nextFloat() * 100f < passChance) {
                         if (bill.isMartialLawToggle) {
@@ -196,8 +200,15 @@ object LegislativePipeline {
                             }
                         } else {
                             bill.stage = BillStage.AWAITING_PRESIDENT
-                            bill.daysLeft = 3 + Random.nextInt(3) // 3..5 дней ждёт подписи Президента
-                            s.addLog("✍️ ПРИЙНЯТО РАДОЮ: «${bill.title}» передано на підпис Президенту (очікування: ${bill.daysLeft} дн.).")
+                            bill.daysLeft = 3 + Random.nextInt(3)
+                            val activeVoters = PartiesRepository.activeDeputies
+                                .filter { !it.isStrippedOfMandate && !it.isJailed() && it.isCoalition }
+                                .shuffled()
+                                .take(3)
+                                .joinToString(", ") { it.name }
+                            val fearNote = if (fearLevel >= 20) " (налякані посадками депутати одностайно тиснули «ЗА»)" else ""
+                            val votersNote = if (activeVoters.isNotEmpty()) " Зокрема голосували: $activeVoters." else ""
+                            s.addLog("✍️ ПРИЙНЯТО РАДОЮ: «${bill.title}»$fearNote передано на підпис Президенту (очікування: ${bill.daysLeft} дн.).$votersNote")
                         }
                     } else {
                         iterator.remove()
@@ -205,42 +216,35 @@ object LegislativePipeline {
                         s.addLog("❌ ПРОВАЛЕНО У РАДІ: Не вистачило голосів за «${bill.title}».")
                     }
                 }
-
-                BillStage.AWAITING_PRESIDENT -> {
-                    val vetoReason = checkPresidentVeto(s, bill)
-                    if (vetoReason != null) {
-                        bill.stage = BillStage.VETOED
-                        bill.vetoReason = vetoReason
-                        s.addLog("🚫 ВЕТО ПРЕЗИДЕНТА на «${bill.title}»: $vetoReason (можна подолати 300 голосами у вкладці «Рада»).")
-                    } else {
-                        iterator.remove()
-                        applyEnactedLaw(s, bill)
-                        s.addLog("✅ ПІДПИСАНО ПРЕЗИДЕНТОМ: Закон «${bill.title}» офіційно набув чинності!")
-                    }
-                }
-
-                BillStage.VETOED -> {}
-            }
-        }
-        queue.addAll(toAddAfter)
-    }
-
+BillStage.AWAITING_PRESIDENT -> {
+val vetoReason = checkPresidentVeto(s, bill)
+if (vetoReason != null) {
+bill.stage = BillStage.VETOED
+bill.vetoReason = vetoReason
+s.addLog("🚫 ВЕТО ПРЕЗИДЕНТА на «${bill.title}»: $vetoReason (можна подолати 300 голосами у вкладці «Рада»).")
+} else {
+iterator.remove()
+applyEnactedLaw(s, bill)
+s.addLog("✅ ПІДПИСАНО ПРЕЗИДЕНТОМ: Закон «${bill.title}» офіційно набув чинності!")
+}
+}
+BillStage.VETOED -> {}
+}
+}
+queue.addAll(toAddAfter)
+}
 private fun checkPresidentVeto(s: GameState, bill: ActiveLegislation): String? {
 if (bill.author.startsWith("Президент")) return null
 val pres = s.currentPresident
-// Коррумпированный или авторитарный президент ветирует усиление НАБУ/САП
 if (bill.budgetCategory == 1 && bill.deltaPercent > 15f && (pres.authoritarianism >= 60 || s.corruption >= 55f)) {
 return "Президент заблокував посилення антикорупційних органів під приводом «недосконалості процедури»."
 }
-// Авторитарный президент ветирует урезание силовиков
 if (bill.budgetCategory == 0 && bill.deltaPercent < -15f && pres.authoritarianism >= 55) {
 return "Президент наклав вето на скорочення фінансування силового блоку."
 }
-// Пророссийский президент ветирует резкий рост армии/НАТО
 if (bill.budgetCategory == 0 && bill.deltaPercent > 20f && pres.proRussiaVector >= 35) {
 return "Проросійський президент заветував посилення оборони."
 }
-// Слишком дорогой популизм при пустой казне
 if (bill.budgetCategory == 3 && bill.deltaPercent > 25f && s.treasuryBln < 25.0) {
 return "Президент заветував закон через критичний дефіцит держбюджету."
 }
